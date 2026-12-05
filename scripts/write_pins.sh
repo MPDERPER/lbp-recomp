@@ -26,6 +26,8 @@ pin() { [ -d "tools/$1/.git" ] && echo "| $1 | $(git -C "tools/$1" remote get-ur
     rp=$(ls tools/downloads/rpcs3-*_win64_msvc.7z 2>/dev/null | xargs -rn1 basename | tail -1)
     [ -n "$rp" ] && echo "| RPCS3 | ${rp%.7z} |"
     [ -f tools/rpcs3/dev_flash/vsh/etc/version.txt ] && echo "| PS3 firmware | $(tr -d '\r' < tools/rpcs3/dev_flash/vsh/etc/version.txt | head -1) |"
+    # tools/venv packages, as scripts/setup_windows.sh recorded them
+    [ -f tools/venv-freeze.txt ] && sed -E 's/^([^=]+)==(.*)$/| venv: \1 | \2 |/' tools/venv-freeze.txt
     true
 } > PINS.md
 cat PINS.md

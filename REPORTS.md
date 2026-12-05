@@ -99,3 +99,49 @@ Nothing blocks Gate 1. It needs only `input/EBOOT.ELF` and `input/libsre.prx`, a
 - The PUP's internal signatures, beyond RPCS3 accepting the install.
 - The `Missing 111939 bytes from PKG total files size` warning on the 01.22 install (RPCS3 still reported success).
 - What RPCS3 was doing during its 100% CPU minutes.
+
+## Gate 1: lift (2026-12-06)
+
+### What ran
+- `scripts/setup_windows.sh`: Python 3.12 venv in `tools/venv` with ps3recomp's requirements plus ziglang, cmake and ninja. It checks that ps3recomp is at the `PINS.md` pin. Package versions are now in `PINS.md`.
+- `scripts/pipeline.sh`: refuses any EBOOT whose SHA-256 is not in `versions/profiles.json`, then runs only upstream ps3recomp tools. Each stage logs to `run/lift/`. The full run ended `exit 0` (`run/pipeline.log`).
+
+### Results
+| Stage | Result (quoted from the logs) |
+|---|---|
+| ppu_loader | 6,796 function descriptors; 401 firmware imports from 34 libraries (matches the 34 in the reference log) |
+| ppu_lifter | "Wrote 140 source chunks", "29180 functions lifted", "16087 unique call targets" |
+| gen_hle_nids | "1244 NID handlers from 93 module(s)" |
+| extract_spu_images | "Extracted 23 SPU image(s), 480,156 bytes total." |
+| build_spu_workloads | "25/25 candidates registered; complete=True" (23 from the EBOOT, 2 from libsre) |
+| extract_jobmods | patch.sdat (update): 46 modules; data.sdat (disc): 43 modules |
+| lift_jobmods | "Lifted 89 module(s), 95 total unsupported instruction(s)" |
+
+89 job modules is the same count upstream's LBP work reports.
+
+### Lifter errors
+- **PPU, 2 warnings:**
+  - `func_0074B21C has no continuation at 0x0084B6E0; emitting halt`
+  - `func_0084B6B0 has no continuation at 0x0084B6E0; emitting halt`
+
+  Both end at the same address. If the game ever runs past it, the lifted code halts there instead of continuing. Gate 2 will show whether it does.
+- **SPU, 95 unsupported instructions:** all in one job module, `jobmod_7afe4dc16148_e0A28`, inside one seeded function, `spu_func_0000C364` (LS 0xC364–0xD5A8).
+  - The module ends at 0xDB90, so this range sits in the image's tail.
+  - The function's words decode as `.word` and double-precision ops (`dfcmgt`, `dftsv`) that LBP's SPU code doesn't use. That looks like data, not code.
+  - Nothing in the module calls or branches into the range. Its only reference is the dispatch table entry.
+  - **Conclusion:** most likely data that the lifter seeded as a function, and harmless. Not proven: an indirect jump to 0xC364 at run time would print `[spu] INVALID-OP` and stop that job. Left as is, with no ps3recomp patch.
+
+### Deviations
+- Python runs with `-E -s -X utf8` instead of `-I`. `-I` breaks the ps3recomp tools' imports of their sibling modules (`No module named 'spu_elf'`).
+- `data.sdat` exists only on the disc, so a stage 6b reads it from `input/disc`. Lifting patch.sdat alone found only 46 modules.
+- libsre's PPU code is not lifted (`game/prx/` is empty): upstream runs SPURS as HLE. Its SPU images are registered.
+- The benjidotsh and zeropaulsy fixes were not pulled. Gate 1 lifts with upstream as is; they come in when Gate 2 shows they're needed.
+- Vulkan-Headers, glslang, zlib and SDL2 are left for Gate 2.
+- `patches/ps3recomp-lbp.patch` does not exist yet: no ps3recomp change was needed.
+
+### Output (ignored by git; rebuilt by `scripts/pipeline.sh`)
+`game/src/recomp` is 1.6 GB (142 files), `game/spu` is 39 MB, and `out` is 2.5 MB.
+
+### Not checked
+- Whether anything compiles. That's Gate 2.
+- Whether job modules or SPU images exist that are loaded from places other than the EBOOT, libsre, patch.sdat and data.sdat.
