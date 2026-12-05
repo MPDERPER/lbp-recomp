@@ -1,0 +1,20 @@
+diff --git a/libs/video/rsx_present_thread.h b/libs/video/rsx_present_thread.h
+index d138a60e..03711daa 100644
+--- a/libs/video/rsx_present_thread.h
++++ b/libs/video/rsx_present_thread.h
+@@ -101,6 +101,15 @@ static inline void rsx_present_thread_unsupported(const char *backend, const cha
+ #if defined(_WIN32)
+ 
+ typedef struct rsx_present_thread rsx_present_thread;
++/* rsx_vulkan_backend.c's show hook reads this clock on every platform; on Windows the
++ * hook is never called (create returns NULL), but the file still has to compile. */
++#include <time.h>
++static inline uint64_t rsx_present_thread_now(void)
++{
++    struct timespec t;
++    timespec_get(&t, TIME_UTC);
++    return (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec;
++}
+ static inline rsx_present_thread *rsx_present_thread_create(const rsx_present_hooks *hooks, uint32_t depth)
+ { (void)hooks; (void)depth; rsx_present_thread_unsupported("windows", "no POSIX threads"); return NULL; }
+ static inline int  rsx_present_thread_submit(rsx_present_thread *pt, uint32_t surface)

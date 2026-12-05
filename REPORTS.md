@@ -145,3 +145,60 @@ Nothing blocks Gate 1. It needs only `input/EBOOT.ELF` and `input/libsre.prx`, a
 ### Not checked
 - Whether anything compiles. That's Gate 2.
 - Whether job modules or SPU images exist that are loaded from places other than the EBOOT, libsre, patch.sdat and data.sdat.
+
+## Gate 2: first boot on a Windows Vulkan build (2026-12-06)
+
+### Milestones
+- [x] **Reaches `main()` and the first HLE calls.** From `run/logs/boot-20261206-004018.log`:
+  - `[cellGame] title id from PARAM.SFO ('C:/lbp/input/disc/PS3_GAME/PARAM.SFO'): 'BCUS98208'`
+  - `[boot] dispatching entry OPD 0x0085C050 (stack top 0x0FF00000)`
+  - then `cellSysmodule` LoadModule ×24, `sceNpTrophy`, `cellGame` BootCheck/DataCheck, `cellGcmSys` Init, and reads of `patch8.farc` … `patch.sdat`, `data.farc` and `data.sdat`.
+- [x] **First flip: the first screen is drawn.**
+  - Log: `[rsx] Vulkan backend init OK -- window open` on `NVIDIA GeForce RTX 5080 (type 2, api 1.4.357)`, with `guest programs: on (HLSL -> SPIR-V through glslang)`. Then the game's own shaders compiled (`[rsx engine] pipeline … guest vp 31, fp 48 … -> ok`), and the second run shows `[RSX FPS] display=57.26 guest=57.26`.
+  - Screenshots: `run/shots/boot-20s.png`, `boot-45s.png` and `boot-80s.png`. They show the startup notice screen (yellow sunburst, divider, three lines of text). D3D12 was never used.
+
+### What the first screen shows is wrong
+- **The text is unreadable blocky glyphs.** This matches the G8B8 lane-order bug (font textures) that benjidotsh's fork fixed, from the Gate 0 list. Not yet pulled.
+- **It never moves on.** The image is identical at 20 s and 80 s. The likely cause is in the log, 14 times: `[cellSpurs] wid=… PM NOT LIFTED (fp=0x1755B9CC1F95E680 size=11520) -- workload will not run`. All `Wws_Job` workloads (SKIN, NORMALS, SPLUID0/1, MAIN_JOB_ASYNC0/1, …) share one SPURS policy module at EA `0x848700`.
+  - It is a raw SPU blob, not an embedded ELF, so Gate 1's `extract_spu_images` could not find it.
+  - Upstream's route: capture it with `SPU_DUMP_MISS=<dir>`, then lift it. `build_spu_workloads.py --help` gives this module as its own example: `--extra-funcs pm_wwsjob=0xA2C` (it is entered through an interrupt vector).
+  - That is the first Gate 3 task.
+
+### What was built
+- **`game/`:** ps3recomp's `templates/project` (MIT), with five LBP edits:
+  1. `main.cpp`: Vulkan, not D3D12, when `PS3RECOMP_RSX_VULKAN` is on (`#if defined(_WIN32) && !defined(PS3RECOMP_RSX_VULKAN)`).
+  2. `main.cpp`: `cellGame_init_from_paramsfo` on the **disc** PARAM.SFO. The update's SFO has category GD, which the runtime does not map.
+  3. `CMakeLists.txt`: globs `spu/jobmods/*/spu_recomp.c`, so the 89 job modules link. Configure: `Lifted SPU: 114 image(s)`.
+  4. `CMakeLists.txt`: links `d3d12 dxgi d3dcompiler_47` explicitly (zig ignores `#pragma comment(lib)`).
+  5. `CMakeLists.txt`: a 256 MB main-thread stack (the guest PPU runs on the host main thread).
+- **`windows/toolchain/`:** RACiT's zig toolchain files, copied unchanged, with RACiT's MIT licence in `LICENSE.RACiT`. Plus `spirv-tools-zig.cmake` (below).
+- **`scripts/build_windows.sh`:**
+  - pins Vulkan-Headers `c4685086`, glslang `2fbed5e1`, and the SPIRV-Tools `ef96ed76` / SPIRV-Headers `49654312` that glslang's `known_good.json` names (all logged in `INSTALLED.md`);
+  - builds glslang with SPIRV-Tools;
+  - applies `patches/ps3recomp-lbp.patch`;
+  - configures with Ninja, Release, `-DPS3RECOMP_RSX_VULKAN=ON`, and builds with `-j4`.
+- **Build:** about 11 minutes of compiling at `-j4` (`.ninja_log`); slowest file `ppu_recomp_078.cpp`, about 1 min. `lbp.exe` is 210 MB.
+- **`scripts/run_windows.sh [SECONDS]`:** makes a fresh copy of `input/hdd0` in `run/hdd0` and sets `PS3_VFS_ROOT`, `PS3_HDD0_ROOT`, `PS3RECOMP_VK_WINDOW=1` and `PS3RECOMP_VK_GUEST_PROGRAMS=1`, plus `PS3_DEV_FLASH`, `PS3_HDD1_ROOT`, the FPS line and an HLE trace.
+- **`scripts/shot_window.ps1 <name>`:** System.Drawing capture of the window into `run/shots/`.
+
+### Fixes needed on the way (each tried once, each worked)
+1. **SPIRV-Tools links every target with `-static` on Windows without MSVC, and zig refuses `-static` on its (unused) DLL.** `windows/toolchain/spirv-tools-zig.cmake` clears that one target's flags through `CMAKE_PROJECT_spirv-tools_INCLUDE`. SPIRV-Tools is not edited. RACiT's alternative, glslang without SPIRV-Tools, was not taken: ps3recomp's `docs/BUILDING.md` says it can silently emit invalid SPIR-V.
+2. **ps3recomp: `rsx_vulkan_backend.c:3045` calls `rsx_present_thread_now`, which `rsx_present_thread.h` defines only outside Windows.** Upstream never builds Vulkan for Windows. `patches/ps3recomp-lbp.patch` adds a Windows `timespec_get` version; it is the only ps3recomp change so far. The present thread itself stays off on Windows, as upstream intends.
+3. **zig makes `-Wdate-time` an error** (`rsx_shader_spirv.cpp:127` uses `__DATE__`). The build passes `-Wno-error=date-time`.
+4. A slip of mine, not a blocker: the first `known_good.json` reader used the wrong key (`repo` instead of `subrepo`).
+
+### Deviations
+- **No SDL2 and no zlib.** Upstream's Windows Vulkan path uses its own Win32 window, XInput and WASAPI. `PS3RECOMP_WIN_USE_SDL2` exists only in RACiT's patch.
+- **Lifted PPU code at `-O1`** (`CMAKE_CXX_FLAGS_RELEASE`), the level the template's comments rely on. Plain Release would give `-O3`.
+- **The runtime wrote `input/disc/PS3_GAME/USRDIR/data.sdat.dec`** (its decrypted copy of `data.sdat`) next to the dump. It is inside `C:\lbp`, ignored by git, and nothing was overwritten. It could be redirected later.
+- **The game checks the save folder `BCUS98148_USER1`** (`DataCheck(type=3, dir='BCUS98148_USER1')`). That name comes from the game itself (GOTY shares LBP1's save ID); nothing here is keyed to BCUS98148.
+
+### Known risks
+- **The zig build ignores `__declspec(thread)` in `vm_watch.c:179-180`,** so its fault-retry counters are shared across threads. (`sys_timer.c:307` has the same problem, but it is off by default.)
+- **The Gate 1 PPU halts at `0x0084B6E0` and the 95 unsupported SPU words were not hit in these runs.** They didn't need to be, since the game stays on the first screen.
+
+### Not checked
+- Audio. No sound was checked.
+- Input.
+- Anything past the notice screen.
+- The other 3 benjidotsh fixes and the zeropaulsy Vulkan fixes.
