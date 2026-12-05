@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "profiles": [
+    {
+      "id": "BCUS98208-1.30",
+      "title_id": "BCUS98208",
+      "app_version": "1.30",
+      "elf_sha256": "686ad6a29d92cf71e7eca9a18765018580a0a3baa89e2f6b24c76c1a98c70ab9",
+      "buildable": true,
+      "status": "NA GOTY disc with official updates to 1.30: the only EBOOT hooks may patch"
+    }
+  ]
+}

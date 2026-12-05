@@ -1,0 +1,13 @@
+# Game data, tools and build output never go in git (rule 1).
+input/
+run/
+out/
+tools/
+toolchains/
+game/src/recomp/
+game/spu/
+game/prx/
+android/app/build/
+android/app/src/main/jniLibs/
+android/local.properties
+*.keystore
