@@ -77,6 +77,14 @@ message(STATUS "Lifted sources:  ${RECOMP_SOURCE_COUNT} file(s)")
 add_subdirectory("${PS3RECOMP_DIR}" "${CMAKE_BINARY_DIR}/ps3recomp_sdk"
                  EXCLUDE_FROM_ALL)
 
+# LBP: SDL2 game controllers on Windows too (PlayStation, Switch and other non-XInput pads),
+# the same backend Android uses for handheld built-in controls. Upstream only finds SDL2 off Windows.
+if(WIN32)
+    find_package(SDL2 REQUIRED CONFIG)
+    target_compile_definitions(ps3recomp_runtime PRIVATE PS3RECOMP_PAD_USE_SDL2)
+    target_link_libraries(ps3recomp_runtime PRIVATE SDL2::SDL2-static)
+endif()
+
 # ---------------------------------------------------------------------------
 # The HLE NID table
 # ---------------------------------------------------------------------------
@@ -163,7 +171,7 @@ elseif(PORT_ENABLE_SPU)
              "${PS3RECOMP_DIR}/runtime/spu/spu_dispatch_mt.c")
         # Generated beside the lift; each is present only once its generator
         # has been run, so each is included only if it is actually here.
-        foreach(gen IN ITEMS spu_workloads.c jobmods_register.c taskset_policy_bytes.c)
+        foreach(gen IN ITEMS spu_workloads.c jobmods_register.c taskset_policy_bytes.c policy_modules.c overlays.c)
             if(EXISTS "${SPU_DIR}/${gen}")
                 list(APPEND SPU_SOURCES "${SPU_DIR}/${gen}")
             else()

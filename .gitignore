@@ -12,3 +12,4 @@ android/app/src/main/jniLibs/
 android/local.properties
 *.keystore
 game/build-win/
+gamedata/

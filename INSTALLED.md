@@ -9,3 +9,4 @@
 | KhronosGroup/glslang (git) | https://github.com/KhronosGroup/glslang | commit `2fbed5e1fb43a1c480fe020e3bb686a31010989a` | `tools/glslang-src` |
 | KhronosGroup/SPIRV-Tools (git) | https://github.com/KhronosGroup/SPIRV-Tools | commit `ef96ed763b43b59b33b31b362f09a02b729fa1c9` | `tools/glslang-src/External/spirv-tools` |
 | KhronosGroup/SPIRV-Headers (git) | https://github.com/KhronosGroup/SPIRV-Headers | commit `496543121ce6419f23d6fa5d7194ba66c36212d2` | `tools/glslang-src/External/spirv-tools/external/spirv-headers` |
+| libsdl-org/SDL (git) | https://github.com/libsdl-org/SDL | commit `5d249570393f7a37e037abf22cd6012a4cc56a71` | `tools/SDL2-src` |

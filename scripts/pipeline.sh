@@ -7,6 +7,8 @@
 #   5 build_spu_workloads (EBOOT + libsre.prx SPU images) -> game/spu/ + spu_workloads.c
 #   6 extract_jobmods   -> out/jobmods/     (WWS job modules from the 1.30 USRDIR .sdat files)
 #   7 lift_jobmods      -> game/spu/jobmods/ + jobmods_register.c
+#   8 lift_policy_modules -> game/spu/pm_*/ + policy_modules.c (raw SPURS PMs in the EBOOT)
+#   9 lift_overlays       -> game/spu/ovl_*/ + overlays.c (relocatable SPU code copied into LS at run time)
 # game/prx/ stays empty: libsre runs as upstream's HLE SPURS, not lifted PPU (LLE).
 # Each stage's output is kept in run/lift/<n>-<stage>.log. Exits non-zero on the first failure.
 set -euo pipefail
@@ -54,4 +56,7 @@ stage 6 extract_jobmods "${PY[@]}" $T/extract_jobmods.py --usrdir "$USRDIR" --sd
 stage 6b extract_jobmods_disc "${PY[@]}" $T/extract_jobmods.py --usrdir input/disc/PS3_GAME/USRDIR --sdat data.sdat --out out/jobmods
 stage 7 lift_jobmods "${PY[@]}" $T/lift_jobmods.py --jobmods out/jobmods --out game/spu/jobmods \
     --register game/spu/jobmods_register.c
+# SPURS policy modules are raw SPU code in the EBOOT, not ELFs: stage 4 cannot see them.
+stage 8 lift_policy_modules "${PY[@]}" scripts/lift_policy_modules.py "$ELF"
+stage 9 lift_overlays "${PY[@]}" scripts/lift_overlays.py "$ELF"
 echo "lift done: game/src/recomp, game/spu (logs in run/lift/)"

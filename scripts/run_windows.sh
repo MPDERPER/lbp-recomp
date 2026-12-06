@@ -17,7 +17,7 @@ mkdir -p run/hdd1 run/logs run/shots
 export PS3_VFS_ROOT=C:/lbp/input/disc PS3_HDD0_ROOT=C:/lbp/run/hdd0 PS3_HDD1_ROOT=C:/lbp/run/hdd1 \
     PS3_DEV_FLASH=C:/lbp/tools/rpcs3/dev_flash \
     PS3RECOMP_VK_WINDOW=1 PS3RECOMP_VK_GUEST_PROGRAMS=1 PS3RECOMP_VK_FPS=1 \
-    PS3_TITLE=LittleBigPlanet PS3_HLE_TRACE=200
+    PS3_TITLE=LittleBigPlanet PS3_HLE_TRACE=200 ${SPU_DUMP_MISS:+SPU_DUMP_MISS=$SPU_DUMP_MISS}
 log=run/logs/boot-$(date +%Y%m%d-%H%M%S).log
 echo "log: $log"
 timeout "$SECS" "$EXE" C:/lbp/input/EBOOT.ELF > "$log" 2>&1 || echo "exit $? (124 = stopped after ${SECS}s)"

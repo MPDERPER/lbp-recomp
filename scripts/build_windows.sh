@@ -40,7 +40,18 @@ read -r sh_repo sh_sha <<< "$(kg spirv-tools/external/spirv-headers)"
 pin tools/glslang-src/External/spirv-tools                         "$st_repo" "$st_sha"
 pin tools/glslang-src/External/spirv-tools/external/spirv-headers  "$sh_repo" "$sh_sha"
 
-echo "== 2 glslang"
+pin tools/SDL2-src libsdl-org/SDL 5d249570393f7a37e037abf22cd6012a4cc56a71   # release-2.32.10, as RACiT
+
+echo "== 2 SDL2 (static, for game controllers) and glslang"
+if [ ! -f tools/sdl2-win/lib/libSDL2.a ]; then
+    cmake -S tools/SDL2-src -B tools/sdl2-win-build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_TOOLCHAIN_FILE="$TC" -DCMAKE_INSTALL_PREFIX=C:/lbp/tools/sdl2-win \
+        -DSDL_SHARED=OFF -DSDL_STATIC=ON -DSDL_TEST=OFF \
+        > run/sdl2-config.log 2>&1 || { tail -20 run/sdl2-config.log; die "SDL2 configure failed"; }
+    cmake --build tools/sdl2-win-build -j "$JOBS" --target install \
+        > run/sdl2-build.log 2>&1 || { tail -30 run/sdl2-build.log; die "SDL2 build failed"; }
+fi
+echo "SDL2 installed in tools/sdl2-win"
 if [ ! -f tools/glslang-win/lib/cmake/glslang/glslang-config.cmake ]; then
     cmake -S tools/glslang-src -B tools/glslang-build -G Ninja -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_TOOLCHAIN_FILE="$TC" -DCMAKE_INSTALL_PREFIX=C:/lbp/tools/glslang-win \
@@ -66,7 +77,7 @@ fi
 cmake -S game -B game/build-win -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE="$TC" \
     -DPS3RECOMP_RSX_VULKAN=ON -DPS3RECOMP_BUILD_TESTS=OFF \
     -DPS3RECOMP_VULKAN_INCLUDE_DIR=C:/lbp/tools/Vulkan-Headers/include \
-    -DCMAKE_PREFIX_PATH=C:/lbp/tools/glslang-win \
+    "-DCMAKE_PREFIX_PATH=C:/lbp/tools/glslang-win;C:/lbp/tools/sdl2-win" \
     -DCMAKE_CXX_FLAGS_RELEASE="-O1 -DNDEBUG" -DCMAKE_C_FLAGS_RELEASE="-O2 -DNDEBUG" \
     -DCMAKE_C_FLAGS="-Wno-error=date-time" -DCMAKE_CXX_FLAGS="-Wno-error=date-time" \
     > run/game-config.log 2>&1 || { tail -30 run/game-config.log; die "game configure failed"; }

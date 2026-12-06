@@ -1,3 +1,29 @@
+diff --git a/libs/input/cellPad.c b/libs/input/cellPad.c
+index ab241cfa..56362e38 100644
+--- a/libs/input/cellPad.c
++++ b/libs/input/cellPad.c
+@@ -49,7 +49,7 @@ static double pad_clock(unsigned long long t0_ms)
+   #define PAD_BACKEND_XINPUT 0
+ #endif
+ 
+-#if PAD_BACKEND_XINPUT
++#if PAD_BACKEND_XINPUT || defined(_WIN32)   /* windows.h: also the keyboard fallback */
+   #ifndef WIN32_LEAN_AND_MEAN
+     #define WIN32_LEAN_AND_MEAN
+   #endif
+@@ -212,8 +212,10 @@ static void pad_rumble_levels(u8 small_on, u8 large, u16* lo, u16* hi)
+  * CGEventSourceKeyState, which needs no event tap and no window; elsewhere SDL's
+  * keyboard state, which is kept current by whoever pumps SDL's events (in
+  * practice the window of the video backend). PS3RECOMP_PAD_KEYBOARD_SDL selects
+- * the SDL source on macOS too, which is how the keyboard test is built. */
+-#if PAD_BACKEND_XINPUT
++ * the SDL source on macOS too, which is how the keyboard test is built.
++ * On Windows the keyboard stays on GetAsyncKeyState with the SDL pad backend too: the
++ * video backend's window there is plain Win32, so SDL's keyboard state is never fed. */
++#if PAD_BACKEND_XINPUT || defined(_WIN32)
+ static int pad_host_window_focused(void)
+ {
+     HWND fg = GetForegroundWindow();
 diff --git a/libs/video/rsx_present_thread.h b/libs/video/rsx_present_thread.h
 index d138a60e..03711daa 100644
 --- a/libs/video/rsx_present_thread.h
@@ -18,3 +44,69 @@ index d138a60e..03711daa 100644
  static inline rsx_present_thread *rsx_present_thread_create(const rsx_present_hooks *hooks, uint32_t depth)
  { (void)hooks; (void)depth; rsx_present_thread_unsupported("windows", "no POSIX threads"); return NULL; }
  static inline int  rsx_present_thread_submit(rsx_present_thread *pt, uint32_t surface)
+diff --git a/libs/video/rsx_texture_layout.c b/libs/video/rsx_texture_layout.c
+index e79dcd8a..7d40c459 100644
+--- a/libs/video/rsx_texture_layout.c
++++ b/libs/video/rsx_texture_layout.c
+@@ -369,7 +369,10 @@ void rsx_texture_component_remap(u32 control1, u32 rsx_fmt, u8 out[4])
+      * which through lanes_argb was the resource's opaque alpha -- every
+      * shadow compare saw depth 1.0. */
+     static const u8 lanes_argb[4]  = {3, 0, 1, 2};
+-    static const u8 lanes_g8b8[4]  = {1, 0, 1, 0};
++    /* G8B8 is a big-endian 16-bit texel, G in the high byte = byte 0 in memory: sources A and G
++     * read byte 0, R and B byte 1. LBP's font atlas keeps glyph coverage in G.
++     * Fix from benjidotsh/ps3recomp ed4efb6c (MIT, Benjamin Janssens). */
++    static const u8 lanes_g8b8[4]  = {0, 1, 0, 1};
+     static const u8 lanes_b8[4]    = {RSX_REMAP_ONE, 0, 0, 0};
+     static const u8 lanes_depth[4] = {0, 0, 0, 0};
+     /* Y16_X16_FLOAT (0x9F): Y is the high half of the big-endian word, X the
+diff --git a/runtime/ppu/ppu_fs.cpp b/runtime/ppu/ppu_fs.cpp
+index 76fc1973..2ae0b001 100644
+--- a/runtime/ppu/ppu_fs.cpp
++++ b/runtime/ppu/ppu_fs.cpp
+@@ -972,6 +972,37 @@ static void cellFsUnlink(ppu_context* ctx)
+     }
+     ctx->gpr[3] = (uint64_t)(int64_t)(int32_t)error;
+ }
++/* (from, to). The libs/filesystem version maps paths under its own ".\gamedata" root, not
++ * PS3_HDD0_ROOT, so LBP's profile (written to output/, then renamed into its save dir) never
++ * landed and every first boot showed "Profile is Corrupt". lv2 replaces an existing target.
++ * After benjidotsh/ps3recomp 72ac44e1 (MIT, Benjamin Janssens). */
++static void cellFsRename(ppu_context* ctx)
++{
++    char g1[1024], g2[1024], h1[1100], h2[1100];
++    guest_strcpy(g1, (uint32_t)ctx->gpr[3], sizeof g1);
++    guest_strcpy(g2, (uint32_t)ctx->gpr[4], sizeof g2);
++    host_path(h1, sizeof h1, g1);
++    host_path(h2, sizeof h2, g2);
++#ifdef _WIN32
++    const bool ok = MoveFileExA(h1, h2, MOVEFILE_REPLACE_EXISTING) != 0;
++    const DWORD werr = ok ? 0 : GetLastError();
++    errno = werr == ERROR_FILE_NOT_FOUND || werr == ERROR_PATH_NOT_FOUND ? ENOENT
++          : werr == ERROR_ACCESS_DENIED ? EACCES : EIO;
++#else
++    const bool ok = rename(h1, h2) == 0;
++#endif
++    uint32_t error = CELL_OK;
++    if (!ok) {
++        switch (errno) {
++        case ENOENT:  error = CELL_ENOENT; break;
++        case EACCES:  error = CELL_EACCES; break;
++        case EBUSY:   error = CELL_EBUSY; break;
++        default:      error = CELL_EIO; break;
++        }
++    }
++    if (ps3_env_once("PS3_FSLOG")) fprintf(stderr, "[FSDBG] cellFsRename('%s' -> '%s') -> 0x%08X\n", h1, h2, error);
++    ctx->gpr[3] = (uint64_t)(int64_t)(int32_t)error;
++}
+ static void cellFsFsync(ppu_context* ctx)
+ {
+     int fd = (int)(uint32_t)ctx->gpr[3];
+@@ -1243,6 +1274,7 @@ extern "C" void ppu_fs_register(void)
+     ps3_hle_register_ctx(ps3_compute_nid("cellFsUnlink"),   "cellFsUnlink",   cellFsUnlink);
+     ps3_hle_register_ctx(ps3_compute_nid("cellFsFsync"),    "cellFsFsync",    cellFsFsync);
+     ps3_hle_register_ctx(ps3_compute_nid("cellFsFtruncate"), "cellFsFtruncate", cellFsFtruncate);
++    ps3_hle_register_ctx(ps3_compute_nid("cellFsRename"),    "cellFsRename",    cellFsRename);
+     ps3_hle_register_ctx(ps3_compute_nid("cellFsGetFreeSize"),   "cellFsGetFreeSize",   cellFsGetFreeSize);
+     ps3_hle_register_ctx(ps3_compute_nid("cellFsChmod"),         "cellFsChmod",         cellFsChmod);
+     ps3_hle_register_ctx(ps3_compute_nid("cellFsUtime"),         "cellFsUtime",         cellFsUtime);
