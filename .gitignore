@@ -12,4 +12,8 @@ android/app/src/main/jniLibs/
 android/local.properties
 *.keystore
 game/build-win/
+game/build-android/
 gamedata/
+android/.gradle/
+scripts/__pycache__/
+android/build/

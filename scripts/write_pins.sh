@@ -26,6 +26,15 @@ pin() { [ -d "tools/$1/.git" ] && echo "| $1 | $(git -C "tools/$1" remote get-ur
     rp=$(ls tools/downloads/rpcs3-*_win64_msvc.7z 2>/dev/null | xargs -rn1 basename | tail -1)
     [ -n "$rp" ] && echo "| RPCS3 | ${rp%.7z} |"
     [ -f tools/rpcs3/dev_flash/vsh/etc/version.txt ] && echo "| PS3 firmware | $(tr -d '\r' < tools/rpcs3/dev_flash/vsh/etc/version.txt | head -1) |"
+    # Android toolchains (scripts/setup_toolchains.sh, scripts/sdk_packages.ps1): read from what is installed
+    rev() { [ -f "toolchains/$2/source.properties" ] && echo "| $1 | $(grep -m1 '^Pkg.Revision' "toolchains/$2/source.properties" | cut -d= -f2 | tr -d ' \r') |"; }
+    rev "Android NDK" android-ndk-r29
+    rev "SDK cmdline-tools" android-sdk/cmdline-tools/latest
+    rev "SDK platforms;android-36" android-sdk/platforms/android-36
+    rev "SDK build-tools" android-sdk/build-tools/36.0.0
+    rev "SDK platform-tools" android-sdk/platform-tools
+    [ -d toolchains/gradle-8.13 ] && echo "| Gradle | $(ls toolchains/gradle-8.13/lib/gradle-launcher-*.jar 2>/dev/null | sed -E 's/.*launcher-(.*)\.jar/\1/') |"
+    [ -f toolchains/jdk-17/release ] && echo "| JDK (Temurin) | $(grep '^JAVA_RUNTIME_VERSION' toolchains/jdk-17/release | cut -d'"' -f2) |"
     # tools/venv packages, as scripts/setup_windows.sh recorded them
     [ -f tools/venv-freeze.txt ] && sed -E 's/^([^=]+)==(.*)$/| venv: \1 | \2 |/' tools/venv-freeze.txt
     true

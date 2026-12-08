@@ -202,3 +202,104 @@ Nothing blocks Gate 1. It needs only `input/EBOOT.ELF` and `input/libsre.prx`, a
 - Input.
 - Anything past the notice screen.
 - The other 3 benjidotsh fixes and the zeropaulsy Vulkan fixes.
+
+## Gate 3: Android APK (2026-12-08): blocked at "Loading…"
+
+The APK builds and runs on the AYN Thor and reaches the same point as Windows: the intro movie, then "Loading…" forever. Gate 3 is **not passed**. Touch controls (step 6) and profiling (step 8) are gated by the spec on later milestones, so neither was started.
+
+### Result
+| | |
+|---|---|
+| **APK** | `android/app/build/outputs/apk/debug/app-debug.apk`: 221,235,901 bytes (211.0 MB). arm64-v8a only, debug-signed. |
+| **Windows (RTX 5080)** | Intro movie, then "Loading…". `run/logs/boot-20261208-233702.log` |
+| **AYN Thor (Adreno 740)** | Intro movie, then "Loading…". `run/logs/android-20261208-234214.log` (the game's own log), `run/logcat.txt`, `run/shots/android-20261208-234214.png` |
+| **Xiaomi phone** | Not connected; not run. |
+| **Retroid Pocket 5/6, Odin 3** | Not available; not run. |
+| **Touch controls** | Not built. The spec starts them "once the Pod or menu responds to the Thor's gamepad", and there is no menu yet. No screenshots. |
+| **FPS** | Not in-game. On the "Loading…" screen, Thor: `I lbp     : [RSX FPS] display=54.63 guest=54.63 avg_ms=18.42 p95_ms=30.66` (logcat), last sample `display=52.96 … p95_ms=33.78`. Windows: `display=53.81 … p95_ms=33.76`. A p95 near 33 ms means some frames take two vsyncs. |
+
+### Milestones on the Thor
+- [x] **Installs and launches on the 1920×1080 screen, landscape, full screen.** Logcat: `START u0 {flg=0x10000000 cmp=com.lbp.recomp/.LbpActivity}`. `scripts/run_android.sh` picks the 1920×1080 display for `am start --display`.
+- [x] **Reads the dump from the app's files folder.** Line 9: `[cellGame] title id from PARAM.SFO ('/storage/emulated/0/Android/data/com.lbp.recomp/files/disc/PS3_GAME/PARAM.SFO'): 'BCUS98208'`
+- [x] **Vulkan on Adreno.** Line 21: `[RSX vulkan] device 0: Adreno (TM) 740 (type 1, api 1.3.128)`, then line 28: `[rsx] Vulkan backend init OK -- window open`.
+- [x] **The Thor's built-in controls appear as a game controller, mapped the PS3 way.** Line 751: `[cellPad] SDL controller connected on port 0: Odin Controller (instance 0) (no rumble)`.
+  - With `PAD_LOG=1`, the bottom face button gave line 25021, `[cellPad] port0 buttons 0x4000` (CELL_PAD_CTRL_CROSS), and the right one gave line 26188, `0x2000` (CIRCLE). SDL maps by position, so ✕ sits where it does on a DualShock.
+  - Only those two were pressed. The user said to assume the rest work.
+- [x] **Intro movie.** Line 9339: `[sys_fs] open OK: …/files/disc/PS3_GAME/USRDIR/gamedata/videos/lbpintro.bik`
+- [ ] **Past "Loading…".** No. This is the same blocker as on Windows (below).
+
+### Next blocker: "Loading…" after the intro (both platforms, parked by the user)
+- **What happens:** the game keeps drawing at about 53 fps and reads the pad, but it never starts the next step.
+- **What RPCS3 does at this point:** `run/rpcs3-gui.log`, a GUI run, since `--no-gui` ignores log levels.
+  - It creates the profile in `func_0038033C`: `cellGameDataCheck` at lr `0x380434`, `CreateGameData` at `0x3805B4`, `ContentPermit` at `0x3805E0`.
+  - Nothing calls that function directly. It is reached only through function pointers (`func_00391C40` ← `func_003C1834` or the stub `func_00548464`).
+  - RPCS3 then loads `voiceover.fsb` and `lb2.fsb`. Our build never calls it.
+- **Ruled out:** six hypotheses, which is past the stuck rule's three.
+  1. NpId compares.
+  2. A SPURS workload poll.
+  3. netctl.
+  4. The save AutoLoad return code. This was a real bug and is fixed (below), but it was not the hang.
+  5. Controller connect. The user replugged it; the log shows the reconnects, and the screen still said "Loading…".
+  6. Music/search init callbacks. They are now answered, but delivery is not confirmed, because the sysutil drain logs nothing.
+- **Next steps:**
+  - Find the condition that selects `func_00391C40` from its pointer table.
+  - Rerun with `PS3_HLE_UNRESOLVED=fail`, so the 13 imports still faked `CELL_OK` (each called once) fail and show themselves.
+
+### What was built
+- **Toolchains (step 1):**
+  - `scripts/setup_toolchains.sh` installs NDK r29, cmdline-tools 24.0, Gradle 8.13 and Temurin 17. Each archive is checked against its vendor's published checksum.
+  - `scripts/sdk_packages.ps1` installs android-36, build-tools 36.0.0 and platform-tools 37.0.3 through Google's own CLI, after the user accepted the SDK terms on 2026-12-06.
+  - All are logged in `INSTALLED.md`. `PINS.md` lists them; `write_pins.sh` reads them from the installed `source.properties`.
+- **Android patch parts (step 2)**, in `patches/ps3recomp-lbp.patch`:
+  1. `CMakeLists.txt`: the `aarch64` fiber backend is the default on Android arm64, because Bionic has no ucontext.
+  2. `host_fiber_aarch64.S`: ELF symbol names next to Apple's.
+  3. `win32_compat.c`: `sched_setaffinity`, because Bionic has no `pthread_setaffinity_np`.
+  4. `rsx_vulkan_backend.c`: the swapchain asks for the IDENTITY transform and a landscape extent. This follows RACiT's `vk_swapchain_geometry` (MIT, HighDrexler).
+- **`scripts/build-android.ps1` (step 3):** modelled on RACiT's (MIT).
+  - Builds SDL2 (shared) and glslang (static) for arm64-v8a.
+  - Applies the patch.
+  - Builds `game/` into `libmain.so`, copies the three `.so` files into `jniLibs`, and runs Gradle `assembleDebug`.
+- **App (step 4):**
+  - `android/`: applicationId `com.lbp.recomp`, minSdk 29, targetSdk 36. `LbpActivity` extends SDL's `SDLActivity`.
+  - SDL's Java (zlib licence) is built straight from the pinned `tools/SDL2-src` and is not copied.
+  - `game/main.cpp` adds an Android entry:
+    - files live in the app's external files folder;
+    - stdout and stderr go to `files/log.txt` and to logcat (tag `lbp`);
+    - `files/env.txt` overrides the defaults;
+    - the game runs on a 256 MB-stack thread.
+  - `game/guest_arena.h` is ps3recomp's template file (MIT, upstream `81b361d4`), unchanged. It maps the guest arena 4 GB aligned on POSIX.
+- **Running (step 5):**
+  - `scripts/push_android.sh` copies the dump into the app's folder. It creates the folders with `adb shell mkdir`, because `adb push` cannot create folders there.
+  - `scripts/run_android.sh [SECONDS]` launches the app, then saves logcat, `log.txt` and a screenshot of the game's display.
+
+### Fixes needed on the way (since Gate 2)
+Already in `c0713f1`:
+1. The raw Wws_Job SPURS policy module is lifted (`lift_policy_modules.py`, adapted from RACiT). `PM NOT LIFTED` is gone.
+2. FMOD's 20 SPU plugin ELFs are lifted as relocatable overlays (`lift_overlays.py`). Fixes the mixer hang on event flag `0x0094F600`.
+3. `cellFsRename`, after benjidotsh `72ac44e1`. Fixes "Profile is Corrupt".
+4. The G8B8 font lane order, after benjidotsh `ed4efb6c`.
+5. SDL2 GameController pad backend on Windows.
+
+New in this commit:
+1. **`lift_policy_modules.py` also lifts a raw SPURS job (JOBCRT Ver13) from the EBOOT.** Before this, it was dropped at "Loading…" with `dispatch MISS`. The latest Windows log has 0 misses.
+2. **`cellSaveDataAutoLoad`/`AutoLoad2`:** a callback that reports `ERR_NODATA` now returns `CBRESULT`, as the RPCS3 log of this boot shows. Upstream returned `CELL_OK` for flOw, and LBP then read a profile it never wrote.
+3. **`cellKbRead` and `cellKey2CharGetChar` registered.** While faked, they returned garbage, and the game called `abort()` right after the intro movie.
+4. **`cellMusicInitialize2` and `cellSearchInitialize`** now queue their INITIALIZE_RESULT callback (new files `cellMusicUtility.c`, `cellSearchUtility.c`).
+5. **`PAD_LOG=1`** prints port 0's button mask on change, to check a handheld's mapping.
+
+### Deviations
+- **The flOw `CELL_OK` compat in AutoLoad is gone for every title, not just LBP.** This repo builds only LBP.
+- **Only the debug APK, arm64 only.** No release signing yet.
+- **cmdline-tools 24.0 records the SDK licence itself, with no prompt.** So `sdk_packages.ps1` was run only after the user accepted the terms.
+
+### Known risks
+- **About 1 in 2 Windows runs quits early** with `sys_process_exit(0)` at about 1,570 log lines. Cause unknown.
+- **`cellKey2Char`'s signatures are off:** `Open` gets a pointer where it expects an arrangement number. `GetChar` always answers "no characters", so keyboard text entry will not work.
+- **The job lift still has 404 `.word` TODOs** (unsupported SPU words). None is known to have been hit.
+- **Logcat's buffer rolls over in long runs.** `files/log.txt` on the device is the complete record.
+
+### Not checked
+- The Xiaomi phone, the Retroid Pocket 5/6 and the Odin 3. Only the Thor ran.
+- Thor buttons other than ✕ and ○.
+- Audio on Android.
+- Steps 6 and 8, and the Xiaomi `deviceidle` whitelist (no Xiaomi device).

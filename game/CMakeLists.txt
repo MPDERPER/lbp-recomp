@@ -183,7 +183,14 @@ elseif(PORT_ENABLE_SPU)
     endif()
 endif()
 
-add_executable(${PROJECT_NAME}
+# Android: SDLActivity loads the game as libmain.so and calls SDL_main in it.
+if(ANDROID)
+    add_library(${PROJECT_NAME} SHARED)
+    set_target_properties(${PROJECT_NAME} PROPERTIES OUTPUT_NAME main)
+else()
+    add_executable(${PROJECT_NAME})
+endif()
+target_sources(${PROJECT_NAME} PRIVATE
     main.cpp
     stubs.cpp
     port_extension.cpp
@@ -232,6 +239,10 @@ target_include_directories(${PROJECT_NAME} PRIVATE
 target_link_libraries(${PROJECT_NAME} PRIVATE
     ps3recomp_runtime
 )
+if(ANDROID)
+    find_package(SDL2 REQUIRED CONFIG)   # the runtime's find_package result is scoped to its own directory
+    target_link_libraries(${PROJECT_NAME} PRIVATE SDL2::SDL2 log android)
+endif()
 
 # The runtime is C++, and on Apple also Objective-C. Letting CMake infer the
 # link language from the generated C would leave the C++ standard library out.

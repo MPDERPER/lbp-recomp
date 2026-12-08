@@ -427,7 +427,11 @@ static void port_extension_stop_once(void)
     if (auto stop = port_extension()->stop) stop();
 }
 
+#ifdef __ANDROID__
+static int lbp_main(int argc, char** argv)   /* SDL_main below runs it on a big-stack thread */
+#else
 int main(int argc, char** argv)
+#endif
 {
     if (argc < 2) {
         printf("usage: %s <PPU ELF>\n", argv[0]);
@@ -500,3 +504,87 @@ int main(int argc, char** argv)
      * got anywhere. */
     return g_sys_process_exit_called ? (int)g_sys_process_exit_code : 0;
 }
+
+#ifdef __ANDROID__
+/* ---------------------------------------------------------------------------
+ * Android entry. SDLActivity loads libmain.so and calls SDL_main (SDL.h renames
+ * main below) on a thread with a small stack; the guest PPU entry runs on the
+ * thread that calls lbp_main, so give it 256 MB as -Wl,--stack does on Windows.
+ * Files live in the app's external files dir, /sdcard/Android/data/<package>/files,
+ * which SDL asks Java for (getExternalFilesDir): disc/, hdd0/, hdd1/, dev_flash/,
+ * EBOOT.ELF, and an optional env.txt of KEY=VALUE lines that override the defaults.
+ * -----------------------------------------------------------------------*/
+#include <SDL.h>
+#include <android/log.h>
+#include <pthread.h>
+#include <unistd.h>
+
+static FILE* s_log;
+static void* lbp_log_pump(void* fdp)   /* stdout+stderr -> log.txt and logcat (tag lbp) */
+{
+    FILE* in = fdopen((int)(intptr_t)fdp, "r");
+    char line[2048];
+    while (in && fgets(line, sizeof line, in)) {
+        fputs(line, s_log); fflush(s_log);
+        __android_log_write(ANDROID_LOG_INFO, "lbp", line);
+    }
+    return NULL;
+}
+
+static void* lbp_game_thread(void* argv)
+{
+    int rc = lbp_main(2, (char**)argv);
+    printf("[android] game returned %d\n", rc);
+    return NULL;
+}
+
+int main(int, char**)
+{
+    SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
+    const char* b = SDL_AndroidGetExternalStoragePath();
+    if (!b) b = SDL_AndroidGetInternalStoragePath();
+    if (!b) { __android_log_write(ANDROID_LOG_ERROR, "lbp", "no storage path"); return 1; }
+    static char base[512], eboot[600], path[600];
+    snprintf(base, sizeof base, "%s", b);
+    chdir(base);   /* the runtime writes gamedata/ relative to the working directory */
+
+    snprintf(path, sizeof path, "%s/log.txt", base);
+    s_log = fopen(path, "w");
+    int fds[2];
+    if (s_log && pipe(fds) == 0) {
+        dup2(fds[1], 1); dup2(fds[1], 2); close(fds[1]);
+        setvbuf(stdout, NULL, _IOLBF, 0); setvbuf(stderr, NULL, _IONBF, 0);
+        pthread_t t; pthread_create(&t, NULL, lbp_log_pump, (void*)(intptr_t)fds[0]);
+    }
+
+    /* The run_windows.sh set, plus fullscreen; overwrite=0 keeps anything already set. */
+    struct { const char* k; const char* sub; } dirs[] = {
+        {"PS3_VFS_ROOT", "disc"}, {"PS3_HDD0_ROOT", "hdd0"}, {"PS3_HDD1_ROOT", "hdd1"}, {"PS3_DEV_FLASH", "dev_flash"}};
+    for (auto& d : dirs) { snprintf(path, sizeof path, "%s/%s", base, d.sub); setenv(d.k, path, 0); }
+    setenv("PS3RECOMP_VK_WINDOW", "1", 0);
+    setenv("PS3RECOMP_VK_GUEST_PROGRAMS", "1", 0);
+    setenv("PS3RECOMP_FULLSCREEN", "1", 0);
+    setenv("PS3_TITLE", "LittleBigPlanet", 0);
+    snprintf(path, sizeof path, "%s/env.txt", base);
+    if (FILE* f = fopen(path, "r")) {   /* test switches (PAD_AUTOPRESS=1, ...) without a rebuild */
+        char line[1024];
+        while (fgets(line, sizeof line, f)) {
+            line[strcspn(line, "\r\n")] = 0;
+            char* eq = strchr(line, '=');
+            if (line[0] == '#' || !eq) continue;
+            *eq = 0; setenv(line, eq + 1, 1);
+            printf("[android] env.txt: %s=%s\n", line, eq + 1);
+        }
+        fclose(f);
+    }
+
+    snprintf(eboot, sizeof eboot, "%s/EBOOT.ELF", base);
+    static char* argv[] = {(char*)"lbp", eboot, NULL};
+    pthread_attr_t a; pthread_attr_init(&a);
+    pthread_attr_setstacksize(&a, 256u << 20);
+    pthread_t t;
+    if (pthread_create(&t, &a, lbp_game_thread, argv) != 0) { printf("[android] no game thread\n"); return 1; }
+    pthread_join(t, NULL);
+    return 0;
+}
+#endif

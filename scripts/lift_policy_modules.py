@@ -20,13 +20,16 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PS3R = os.path.join(ROOT, "tools", "ps3recomp", "tools")
 SPU_DIR = os.path.join(ROOT, "game", "spu")
 OUT_RAW = os.path.join(ROOT, "out", "policy_modules")
-PM_BASE = 0xA00
 
-# name, guest address, size, fingerprint the runtime logged, extra entries, image id (free: 200+ are job modules)
+# name, guest address, size, fingerprint the runtime logged, extra entries, image id (100s; 200+ are job modules,
+# 300+ overlays), LS base: SPURS loads a PM at 0xA00; a jobchain job binary (JOBCRT header) is PIC and the
+# runtime places it at LS 0 (runtime/spu/spurs_job.c), entered at its first word.
 MODULES = [
     # "Wws_Job" SPURS job manager. 0xA2C is entered through the interrupt vector, so no branch
     # reaches it (ps3recomp build_spu_workloads.py --help gives this exact example).
-    ("pm_wwsjob", 0x00848700, 11520, 0x1755B9CC1F95E680, "0xA2C", 100),
+    ("pm_wwsjob", 0x00848700, 11520, 0x1755B9CC1F95E680, "0xA2C", 100, 0xA00),
+    # Raw SPURS job (JOBCRT Ver13) in the EBOOT; dropped at "Loading..." until lifted (boot log: dispatch MISS).
+    ("job_7bd900", 0x007BD900, 190752, 0x080AFC0306F87CE0, "", 101, 0x0),
 ]
 
 
@@ -57,7 +60,7 @@ def main():
     py = [sys.executable, "-E", "-s", "-X", "utf8"]
     os.makedirs(OUT_RAW, exist_ok=True)
     regs, decls = [], []
-    for name, addr, size, want_fp, extra, img in MODULES:
+    for name, addr, size, want_fp, extra, img, base in MODULES:
         raw = read_guest(elf, addr, size)
         fp = fnv1a64(raw)
         if fp != want_fp:
@@ -66,12 +69,12 @@ def main():
         elf_p = os.path.join(OUT_RAW, name + ".elf")
         open(bin_p, "wb").write(raw)
         subprocess.run(py + [os.path.join(PS3R, "wrap_spu_elf.py"), bin_p, "--out", elf_p,
-                             "--base", hex(PM_BASE), "--entry", hex(PM_BASE)], check=True)
+                             "--base", hex(base), "--entry", hex(base)], check=True)
         dst = os.path.join(SPU_DIR, name)
         os.makedirs(dst, exist_ok=True)
         prefix = name + "_"
         r = subprocess.run(py + [os.path.join(PS3R, "spu_lifter.py"), "--auto-functions", elf_p,
-                                 "--base", hex(PM_BASE), "--extra-funcs", extra,
+                                 "--base", hex(base)] + (["--extra-funcs", extra] if extra else []) + [
                                  "--symbol-prefix", prefix, "--output", dst],
                            capture_output=True, text=True)
         log = r.stdout + r.stderr
@@ -83,7 +86,7 @@ def main():
         for h in ("spu_context.h", "spu_helpers.h"):   # bare includes, as build_spu_workloads does
             src = src.replace(f'"../../runtime/spu/{h}"', f'"{h}"')
         open(c, "w").write(src)
-        entry = f"{prefix}spu_func_{PM_BASE:08X}"
+        entry = f"{prefix}spu_func_{base:08X}"
         decls += [f"extern void {entry}(spu_context*);", f"extern void {prefix}spu_recomp_register(void);"]
         regs.append(f"    spu_begin_image({img}); {prefix}spu_recomp_register();\n"
                     f'    spu_workload_register_img(0x{fp:016X}ULL, {entry}, {img}, "{name}");')
