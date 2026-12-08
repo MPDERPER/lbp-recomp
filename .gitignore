@@ -17,3 +17,5 @@ gamedata/
 android/.gradle/
 scripts/__pycache__/
 android/build/
+.claude/
+.env

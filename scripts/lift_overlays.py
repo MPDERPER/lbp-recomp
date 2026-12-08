@@ -10,6 +10,9 @@ registered with spu_overlay_register_region_reloc: a GET of the content EA makes
 resident wherever it lands, and dispatch adds the placement delta.
 
 Usage: lift_overlays.py [EBOOT.ELF]   (run with the tools/venv Python, from C:\\lbp)
+
+Portions adapted from RACiT scripts/lift_policy_modules.py and lift_spu_jobs.py (MIT, Copyright (c) 2026
+HighDrexler); see THIRD_PARTY_NOTICES.md.
 """
 import os, struct, subprocess, sys
 

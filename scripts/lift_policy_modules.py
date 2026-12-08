@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Lift LBP's raw SPURS policy module(s) out of the EBOOT and register them.
 
-Adapted from RACiT's scripts/lift_policy_modules.py (MIT, Copyright (c) 2026 HighDrexler).
+Adapted from RACiT's scripts/lift_policy_modules.py (MIT, Copyright (c) 2026 HighDrexler); see
+THIRD_PARTY_NOTICES.md.
 
 A SPURS policy module (PM) is raw SPU code, not an ELF, so extract_spu_images.py misses it.
 cellSpurs loads a PM at LS 0xA00 and finds its lifted code by spu_workload_fingerprint over the
