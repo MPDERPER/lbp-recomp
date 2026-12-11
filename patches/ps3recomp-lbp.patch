@@ -497,3 +497,148 @@ index 76fc1973..2ae0b001 100644
      ps3_hle_register_ctx(ps3_compute_nid("cellFsGetFreeSize"),   "cellFsGetFreeSize",   cellFsGetFreeSize);
      ps3_hle_register_ctx(ps3_compute_nid("cellFsChmod"),         "cellFsChmod",         cellFsChmod);
      ps3_hle_register_ctx(ps3_compute_nid("cellFsUtime"),         "cellFsUtime",         cellFsUtime);
+diff --git a/runtime/ppu/ppu_sysprx.cpp b/runtime/ppu/ppu_sysprx.cpp
+index 01ff75c8..5d5671b7 100644
+--- a/runtime/ppu/ppu_sysprx.cpp
++++ b/runtime/ppu/ppu_sysprx.cpp
+@@ -17,6 +17,9 @@
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
++#include <deque>
++#include <mutex>
++#include <vector>
+ /* win32_compat.h is <windows.h> on Windows (CRITICAL_SECTION for the real
+  * lwmutex exclusion) and the POSIX shims elsewhere -- Sleep, DWORD, QPC. */
+ #include "../platform/win32_compat.h"
+@@ -668,11 +671,25 @@ static void hle_net_wouldblock(ppu_context* ctx)
+     ctx->gpr[3] = (uint64_t)(int64_t)(int32_t)-1;
+ }
+ static void hle_net_zero(ppu_context* ctx) { ctx->gpr[3] = 0; }
+-/* select/poll: nothing is ever ready offline -- but a real select BLOCKS for
+- * the caller's timeout before saying so. Returning instantly turned LBP's
+- * 30Hz net pump (sub_3A5548: select(1, r/w/e sets, {0s, 33333us})) into a
+- * 100%-CPU busy-spin that also dominated the guest-PC profiler, masquerading
+- * as a boot hang. Honor the timeout and clear the fd sets (1024-bit each). */
++/* Loopback: LBP hosts its own session over UDP even offline -- it binds
++ * 0.0.0.0:3658 and sends every session message to 127.0.0.1:3658, then reads
++ * them back. Dropping those (the old model) left the session waiting 30 s for
++ * a reply that never came and tearing down, so "Loading..." never cleared.
++ * Datagrams to 127/8 on a port a socket here bound are queued in-process and
++ * returned by recvfrom; nothing touches a host socket, so online stays off. */
++struct NetPkt { uint32_t fd; uint16_t from_port; std::vector<uint8_t> data; };
++static std::mutex g_net_mu;
++static std::deque<NetPkt> g_net_q;
++static uint16_t g_net_port[256];           /* bound port per fd, 0 = unbound */
++static bool net_has_data(uint32_t fd)
++{
++    for (const NetPkt& p : g_net_q) if (p.fd == fd) return true;
++    return false;
++}
++/* select: a real select BLOCKS for the caller's timeout before reporting
++ * nothing ready. Returning instantly turned LBP's 30Hz net pump
++ * (sub_3A5548: select with a {0s, 33333us} timeout) into a 100%-CPU spin.
++ * Readable = a queued loopback datagram; write/except sets come back empty. */
+ static void hle_net_select(ppu_context* ctx)
+ {
+     uint32_t rd = (uint32_t)ctx->gpr[4], wr = (uint32_t)ctx->gpr[5];
+@@ -680,11 +697,19 @@ static void hle_net_select(ppu_context* ctx)
+     uint64_t us = 10000;              /* NULL timeout = block forever: tick at 10ms instead */
+     if (tv) us = vm_read64(tv) * 1000000ull + vm_read64(tv + 8);   /* {s64 sec, s64 usec} BE */
+     if (us > 100000) us = 100000;     /* cap so shutdown stays responsive */
+-    if (us) Sleep((DWORD)((us + 999) / 1000));
++    uint32_t want[8] = {0};           /* read interest for fds 0..255 */
++    if (rd) for (int w = 0; w < 8; w++) want[w] = vm_read32(rd + w * 4);
++    uint32_t ready[8] = {0}; int n = 0;
++    for (int pass = 0; pass < 2 && !n; pass++) {
++        if (pass && us) Sleep((DWORD)((us + 999) / 1000));
++        std::lock_guard<std::mutex> lk(g_net_mu);
++        for (uint32_t fd = 0; fd < 256; fd++)
++            if ((want[fd >> 5] >> (fd & 31)) & 1 && net_has_data(fd)) { ready[fd >> 5] |= 1u << (fd & 31); n++; }
++    }
+     const uint32_t sets[3] = { rd, wr, ex };
+     for (int s = 0; s < 3; s++)
+-        if (sets[s]) for (uint32_t i = 0; i < 128; i += 4) vm_write32(sets[s] + i, 0);
+-    ctx->gpr[3] = 0;                  /* 0 fds ready */
++        if (sets[s]) for (uint32_t i = 0; i < 128; i += 4) vm_write32(sets[s] + i, s == 0 && i < 32 ? ready[i / 4] : 0);
++    ctx->gpr[3] = (uint32_t)n;
+ }
+ static void hle_net_poll(ppu_context* ctx)
+ {
+@@ -700,9 +725,55 @@ static void hle_net_poll(ppu_context* ctx)
+ /* Distinct small fds: the unresolved default handed EVERY socket() call fd 0,
+  * making all sockets alias one id in the game's tables. */
+ static void hle_net_socket(ppu_context* ctx) { static uint32_t s_fd = 3; ctx->gpr[3] = s_fd++; }
+-/* sendto: report the full length as sent (packets vanish into the void, matching
+- * the RPCS3-offline oracle where broadcasts go out and nothing answers). */
+-static void hle_net_sendto(ppu_context* ctx) { ctx->gpr[3] = (uint32_t)ctx->gpr[5]; }
++/* sockaddr_in: {u8 len, u8 family, u16 port, u32 addr}, big-endian. */
++static void hle_net_bind(ppu_context* ctx)
++{
++    uint32_t fd = (uint32_t)ctx->gpr[3], a = (uint32_t)ctx->gpr[4];
++    if (fd < 256 && a) { std::lock_guard<std::mutex> lk(g_net_mu); g_net_port[fd] = vm_read16(a + 2); }
++    ctx->gpr[3] = 0;
++}
++/* sendto: always reports the full length as sent. Anything not looped back
++ * vanishes, as on an offline console where nothing answers. */
++static void hle_net_sendto(ppu_context* ctx)
++{
++    uint32_t fd = (uint32_t)ctx->gpr[3], buf = (uint32_t)ctx->gpr[4], len = (uint32_t)ctx->gpr[5];
++    uint32_t a = (uint32_t)ctx->gpr[7];
++    if (a && vm_read8(a + 4) == 127 && len <= 0x10000) {
++        uint16_t port = vm_read16(a + 2);
++        std::lock_guard<std::mutex> lk(g_net_mu);
++        for (uint32_t to = 0; to < 256; to++)
++            if (port && g_net_port[to] == port && g_net_q.size() < 1024) {
++                NetPkt p{ to, fd < 256 ? g_net_port[fd] : (uint16_t)0, std::vector<uint8_t>(len) };
++                for (uint32_t i = 0; i < len; i++) p.data[i] = vm_read8(buf + i);
++                g_net_q.push_back(std::move(p));
++                break;
++            }
++    }
++    ctx->gpr[3] = len;
++}
++/* recvfrom(fd, buf, len, flags, from, fromlen*) / recv(fd, buf, len, flags):
++ * the oldest queued datagram for fd, truncated to len as UDP does; none ->
++ * EWOULDBLOCK, which is what LBP's non-blocking drain loops stop on. */
++static void hle_net_recvfrom(ppu_context* ctx)
++{
++    uint32_t fd = (uint32_t)ctx->gpr[3], buf = (uint32_t)ctx->gpr[4], len = (uint32_t)ctx->gpr[5];
++    uint32_t from = (uint32_t)ctx->gpr[7], fromlen = (uint32_t)ctx->gpr[8];
++    NetPkt p; bool got = false;
++    { std::lock_guard<std::mutex> lk(g_net_mu);
++      for (auto it = g_net_q.begin(); it != g_net_q.end(); ++it)
++          if (it->fd == fd) { p = std::move(*it); g_net_q.erase(it); got = true; break; } }
++    if (!got) { hle_net_wouldblock(ctx); return; }
++    uint32_t n = (uint32_t)p.data.size() < len ? (uint32_t)p.data.size() : len;
++    for (uint32_t i = 0; i < n; i++) vm_write8(buf + i, p.data[i]);
++    if (from && fromlen) {
++        for (uint32_t i = 0; i < 16; i++) vm_write8(from + i, 0);
++        vm_write8(from, 16); vm_write8(from + 1, 2);              /* AF_INET */
++        vm_write16(from + 2, p.from_port); vm_write32(from + 4, 0x7F000001u);
++        vm_write32(fromlen, 16);
++    }
++    ctx->gpr[3] = n;
++}
++static void hle_net_recv(ppu_context* ctx) { ctx->gpr[7] = 0; ctx->gpr[8] = 0; hle_net_recvfrom(ctx); }
+ 
+ /* _sys_spu_image_import (sysPrxForUser NID 0xEBE5F72F) -- the user-space wrapper
+  * libsre calls during cellSpursInitialize to load the SPURS SPU kernel into the
+@@ -996,14 +1067,14 @@ extern "C" void ppu_sysprx_register(void)
+     /* sys_net offline model (NIDs from PSL1GHT libnet exports). Covers every
+      * sys_net NID LBP imports so none fall to the unresolved-NID default. */
+     ps3_hle_register_ctx(0x6005CDE1u, "_sys_net_errno_loc",     hle_net_errno_loc);
+-    ps3_hle_register_ctx(0x1F953B9Fu, "sys_net_bnet_recvfrom",  hle_net_wouldblock);
+-    ps3_hle_register_ctx(0xFBA04F37u, "sys_net_bnet_recv",      hle_net_wouldblock);
++    ps3_hle_register_ctx(0x1F953B9Fu, "sys_net_bnet_recvfrom",  hle_net_recvfrom);
++    ps3_hle_register_ctx(0xFBA04F37u, "sys_net_bnet_recv",      hle_net_recv);
+     ps3_hle_register_ctx(0xC9D09C34u, "sys_net_bnet_recvmsg",   hle_net_wouldblock);
+     ps3_hle_register_ctx(0x051EE3EEu, "sys_net_bnet_poll",      hle_net_poll);
+     ps3_hle_register_ctx(0x3F09E20Au, "sys_net_bnet_select",    hle_net_select);
+     ps3_hle_register_ctx(0x139A9E9Bu, "netInitializeNetworkEx", hle_net_zero);   /* lib init ok */
+     ps3_hle_register_ctx(0x9C056962u, "netSocket",              hle_net_socket);
+-    ps3_hle_register_ctx(0xB0A59804u, "netBind",                hle_net_zero);
++    ps3_hle_register_ctx(0xB0A59804u, "netBind",                hle_net_bind);
+     ps3_hle_register_ctx(0x88F03575u, "netSetSockOpt",          hle_net_zero);
+     ps3_hle_register_ctx(0x9647570Bu, "netSendTo",              hle_net_sendto);
+     ps3_hle_register_ctx(0x6DB6E8CDu, "netClose",               hle_net_zero);

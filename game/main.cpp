@@ -485,6 +485,9 @@ int main(int argc, char** argv)
     /* stop runs once at process exit, whichever path ends the run. */
     if (port_extension()->stop) std::atexit(port_extension_stop_once);
     CreateThread(NULL, 4u * 1024 * 1024, frame_clock, NULL, 0, NULL);
+#ifdef _WIN32
+    { extern void ps3_sampler_start(void); ps3_sampler_start(); }   /* PS3_SAMPLE=<ms>, as boot_main.cpp */
+#endif
 
     printf("\n[boot] dispatching entry OPD 0x%08X (stack top 0x%08X)\n\n",
            entry, STACK_TOP);
@@ -565,6 +568,10 @@ int main(int, char**)
     setenv("PS3RECOMP_VK_GUEST_PROGRAMS", "1", 0);
     setenv("PS3RECOMP_FULLSCREEN", "1", 0);
     setenv("PS3_TITLE", "LittleBigPlanet", 0);
+    /* LBP's flips wait on label 0x41, which its vblank handler sets every 2nd vblank:
+     * honouring the acquire gives 30 fps; skipping it ran the intro movie at 2x. */
+    setenv("GCM_SEMA_ACQUIRE", "1", 0);
+    setenv("GCM_SEMA_ACQUIRE_MS", "2000", 0);
     snprintf(path, sizeof path, "%s/env.txt", base);
     if (FILE* f = fopen(path, "r")) {   /* test switches (PAD_AUTOPRESS=1, ...) without a rebuild */
         char line[1024];

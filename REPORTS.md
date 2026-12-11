@@ -303,3 +303,43 @@ New in this commit:
 - Thor buttons other than ✕ and ○.
 - Audio on Android.
 - Steps 6 and 8, and the Xiaomi `deviceidle` whitelist (no Xiaomi device).
+
+## Gate 3, continued (2026-12-11): past "Loading…" on Windows, intro movie at 1x
+
+Not committed yet; the Thor has not run these changes.
+
+### Fixed
+1. **Intro movie at 2x.**
+   - **Cause:** LBP's flip commands wait on GCM label 0x41 (semaphore acquire), which its own vblank handler `func_0037A498` releases every second vblank. Our FIFO walker skipped acquires, so flips ran at our 60 Hz tick, and Bink shows one movie frame per flip.
+   - **Fix:** `GCM_SEMA_ACQUIRE=1` and `GCM_SEMA_ACQUIRE_MS=2000` are now defaults, in `scripts/run_windows.sh` and in the Android `setenv` block of `game/main.cpp`. These are existing runtime switches.
+   - **Result:** the movie's audio port is now open about 70 s (it was about 35 s; the file is 75 s).
+2. **"Loading…" never clears (issue #6).**
+   - **Cause:** LBP runs even offline single-player through its network session layer. It binds UDP `0.0.0.0:3658` and sends its session messages to `127.0.0.1:3658`, i.e. to itself. Our offline `sys_net` model dropped every send and answered every receive with EWOULDBLOCK.
+   - **Consequences:**
+     - The net manager (`func_0011C698`, sequence 2) waited 30 s at op 0x03 for a reply, then tore the session down.
+     - The routing word `T+0x984` was never set.
+     - Message 0x10 was never sent, so the Loading flag `0x8C2FB5` stayed 0.
+   - **Fix** (`runtime/ppu/ppu_sysprx.cpp`, in `patches/ps3recomp-lbp.patch`): an in-process loopback. Datagrams sent to 127/8 on a port a socket here has bound are queued and returned by `recvfrom`/`recv`, and `select` reports those fds readable. No host socket is opened, so online stays off.
+   - **Result:** the flag is set (`func_001109B8`). The second `cellGameDataCheck`, `CreateGameData`, the `littlefart1` profile save and `voiceover.fsb` follow, in the same order as RPCS3. After 150 s Sackboy is standing in the first level (`run/shots/loopback-150s.png`).
+
+### Ruled out on the way
+- Pad input: auto-pressed Cross/Start changed nothing.
+- The NpId mismatch: `GetNpId` returns `PS3Player` while status is OFFLINE, and the game handles that.
+
+### Deviations
+- `sceNpManagerGetNpId` still succeeds while offline; LBP expects `SCE_NP_ERROR_OFFLINE` there and then uses `OfflinePlayer`. It is left alone because LBP copes with it.
+
+### Known risks
+- **A 2 s acquire timeout fires 12 times during boot** (label 0x41 before the vblank handler is set up). That adds up to about 24 s of drain stalls before the movie. The cost was not measured.
+- **The loopback only covers `sendto`/`recvfrom`/`recv`/`select`, not `poll` or `recvmsg`.** LBP does not use those for this socket.
+
+### On the Thor (2026-12-11)
+- **The Thor also gets past "Loading…".** The `littlefart1` profile is saved, and Sackboy is in the first level (`run/shots/android-20261211-192508.png`).
+- **The level runs at about 1.5 fps on the Thor.** Windows manages about 4 fps.
+- **The semaphore default is not the cause.** With `GCM_SEMA_ACQUIRE=0`, Windows is still at 3.7–4.3 fps. In-level performance is the next blocker.
+- **Android only:** acquires on labels 0x4E0, 0x4F0 and 0x500 give up after 2 s, 12 times in 200 s. Windows never waits on those labels after boot.
+- `env.txt` on the Thor has `PAD_AUTOPRESS=1`, so the movie was skipped there and its speed was not checked on Android.
+
+### Not checked
+- The intro movie's speed on the Thor.
+- Gameplay past the first level's start: input, audio.
