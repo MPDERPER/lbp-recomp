@@ -343,3 +343,47 @@ Not committed yet; the Thor has not run these changes.
 ### Not checked
 - The intro movie's speed on the Thor.
 - Gameplay past the first level's start: input, audio.
+
+## Gate 3, continued (2026-12-12/13): in-level speed, depth read on the GPU
+
+### What the texture-cache counters showed
+- In the first level on Windows, per 60 frames: 26,648 texture binds, all cache hits, 0 misses, 0 evictions.
+- **But 5,076 re-uploads (about 36 GB), 5,071 of them because the texture had been rewritten.**
+- One texture caused all of them. LBP reads its 2560×720 Z24S8 depth buffer (`0x01EC0000`, pitch 10240) as a linear A8R8G8B8 texture about 86 times a frame. A 768×768 depth at `0x01C80000` is read the same way.
+- Each read went through guest memory. The engine waited for the GPU, read the depth back, converted it on the CPU, wrote it to guest memory, then decoded and uploaded the texture again.
+- ps3recomp already avoids this on Metal: the `depth_as_color` backend hook converts on the GPU (ps3recomp PR #499, n0madic). **The Vulkan backend had no such hook.**
+
+### Fixed
+- **`depth_as_color` for Vulkan** (`libs/video/rsx_vulkan_backend.c` and the new `libs/video/vulkan/rsx_vk_depth_argb.comp`, in `patches/ps3recomp-lbp.patch`).
+  - It runs in command order on the GPU: copy the depth aspect to a buffer, run a compute shader that writes the same texels the CPU path produced, then copy them into a pooled snapshot image.
+  - It covers D32 depth formats read as A8R8G8B8. Anything else still goes through guest memory.
+  - **Rounding check:** the shader rounds `d * 0xFFFFFF` exactly, using two 32-bit halves. A C mirror of it matched the engine's double-precision formula on all 1,065,353,216 floats in [0, 1), plus 1.0, NaN and negative values.
+  - The shader's SPIR-V header was generated with a `glslangValidator` built locally from the pinned `tools/glslang-src`. Nothing was downloaded.
+
+### Results
+| | Before | After |
+|---|---|---|
+| Windows (RTX 5080), first level | 3.9 fps | **24.4–27.9 fps** |
+| Thor, first level (mean of in-level samples) | 1.40 fps | **2.35 fps** |
+
+- **Windows picture:** same as the old path (`PS3RECOMP_ENG_DEPTH_VIA_GUEST=1`). Screenshots in `run/shots/series-*.png`.
+- **Thor picture:** correct (`run/shots/thor-dac-level.png`).
+- **The cardboard arrow is a prop that pops in after a few seconds.** It looked missing at first because, at 25 fps, the screenshot was taken at an earlier moment of the level. A series of screenshots over time settled it.
+- **Nothing else reads the depth's guest bytes.** I checked four ways, which together justify skipping the store:
+  - no texture lands inside a depth;
+  - no NV3089 blit reads from a depth;
+  - only the two depth reads above use those addresses;
+  - with the pages set to no-access during a run, nothing touched them.
+
+### Ruled out on the way
+- **Black frames on the Thor (two runs):** the Thor was in "Only bottom screen" mode, so `screencap` of the top display was black. With the top screen back on, the frame is correct.
+  - `PS3RECOMP_VK_DUMP` (the renderer's own frame dump) checks the picture without depending on the display.
+
+### Known issues
+- **The Thor is still at about 2.4 fps.** Its bottleneck is elsewhere; the next step is to profile it.
+- **On Windows the game sometimes exits about 1 s after start** (the main thread calls `sys_ppu_thread_exit` right after pad polling begins). It happened 4 times in about 12 runs, with or without `PAD_AUTOPRESS`. Not investigated; rerunning gets past it.
+- **On the Thor, `PAD_AUTOPRESS` restarts the level** (it pulses Start and Cross in the level). The Thor's `env.txt` now holds only `PAD_LOG=1` and `PS3RECOMP_VK_FPS=1`.
+
+### Not checked
+- The Vulkan validation layer. It is not installed and would need a download.
+- Depth formats other than D32: they still take the guest-memory path.
