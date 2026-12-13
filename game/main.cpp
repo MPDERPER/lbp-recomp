@@ -572,6 +572,8 @@ int main(int, char**)
      * honouring the acquire gives 30 fps; skipping it ran the intro movie at 2x. */
     setenv("GCM_SEMA_ACQUIRE", "1", 0);
     setenv("GCM_SEMA_ACQUIRE_MS", "2000", 0);
+    /* Unbatched, every draw is a submit plus a fence wait: ~1 ms each on Adreno, 400 ms a frame in level. */
+    setenv("VK_DRAW_BATCH", "1", 0);
     snprintf(path, sizeof path, "%s/env.txt", base);
     if (FILE* f = fopen(path, "r")) {   /* test switches (PAD_AUTOPRESS=1, ...) without a rebuild */
         char line[1024];

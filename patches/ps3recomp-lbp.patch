@@ -350,7 +350,7 @@ index e79dcd8a..7d40c459 100644
      static const u8 lanes_depth[4] = {0, 0, 0, 0};
      /* Y16_X16_FLOAT (0x9F): Y is the high half of the big-endian word, X the
 diff --git a/libs/video/rsx_vulkan_backend.c b/libs/video/rsx_vulkan_backend.c
-index 6f325854..8e83410e 100644
+index 6f325854..ae678036 100644
 --- a/libs/video/rsx_vulkan_backend.c
 +++ b/libs/video/rsx_vulkan_backend.c
 @@ -63,6 +63,9 @@
@@ -373,7 +373,19 @@ index 6f325854..8e83410e 100644
  /* Window-system entry points, loaded only when a window was requested, so a
   * headless run never depends on a driver that can present. */
  #define VK_WSI_INSTANCE_FNS(X) \
-@@ -2032,6 +2036,16 @@ static int vk_create_swapchain(void)
+@@ -509,6 +513,11 @@ static double vk_now_seconds(void);
+  * results flushes them first, so everything else keeps the invariant that
+  * all earlier work has completed. */
+ static u32 s_eb_pending;
++/* Views released while a batch is open: its recorded draws may still sample
++ * them, and destroying one there used to flush the batch. vk_eng_flush
++ * destroys them after its wait. */
++static VkImageView s_eb_dead_views[256];
++static u32 s_eb_dead_n;
+ static void vk_eng_flush(void);
+ static int vk_eb_active(void);       /* batching decided on and on */
+ static u32 vk_eb_max(void);
+@@ -2032,6 +2041,16 @@ static int vk_create_swapchain(void)
          if (ext.height > caps.maxImageExtent.height) ext.height = caps.maxImageExtent.height;
      }
      if (!ext.width || !ext.height) return 1;   /* minimized: no drawable area, try again once it is shown */
@@ -390,7 +402,7 @@ index 6f325854..8e83410e 100644
  
      u32 count = caps.minImageCount + 1;
      if (caps.maxImageCount && count > caps.maxImageCount) count = caps.maxImageCount;
-@@ -2052,7 +2066,7 @@ static int vk_create_swapchain(void)
+@@ -2052,7 +2071,7 @@ static int vk_create_swapchain(void)
          .imageExtent = ext, .imageArrayLayers = 1,
          .imageUsage = VK_IMAGE_USAGE_TRANSFER_DST_BIT,
          .imageSharingMode = VK_SHARING_MODE_EXCLUSIVE,
@@ -399,7 +411,17 @@ index 6f325854..8e83410e 100644
          .presentMode = VK_PRESENT_MODE_FIFO_KHR,   /* the one mode every driver has */
          .clipped = VK_TRUE, .oldSwapchain = old,
      };
-@@ -2748,6 +2762,7 @@ static void vk_eng_depth_target_release(void* user, u32 handle)
+@@ -2690,7 +2709,8 @@ static void vk_eng_release(void* user, u32 handle)
+     if (s_eobj[handle].kind == VK_ENG_COLOR)
+         for (u32 i = 1; i < VK_ENG_MAX_OBJ; i++)
+             if (s_eobj[i].kind == VK_ENG_VIEW && s_eobj[i].surface == handle) {
+-                vk_destroy_image(&s_eobj[i].im);
++                if (s_eb_pending && s_eb_dead_n < 256u) s_eb_dead_views[s_eb_dead_n++] = s_eobj[i].im.view;
++                else vk_destroy_image(&s_eobj[i].im);
+                 memset(&s_eobj[i], 0, sizeof s_eobj[i]);
+             }
+     if (s_eobj[handle].kind == VK_ENG_DEPTH && s_eobj[handle].surface) {
+@@ -2748,6 +2768,7 @@ static void vk_eng_depth_target_release(void* user, u32 handle)
  }
  
  static void vk_eng_snapshot_pool_drain(void);
@@ -407,7 +429,7 @@ index 6f325854..8e83410e 100644
  
  static void vk_eng_shutdown(void* user)
  {
-@@ -2755,6 +2770,7 @@ static void vk_eng_shutdown(void* user)
+@@ -2755,6 +2776,7 @@ static void vk_eng_shutdown(void* user)
      vk_eng2_shutdown(user);
      for (u32 i = 1; i < VK_ENG_MAX_OBJ; i++) vk_eng_release(user, i);
      vk_eng_snapshot_pool_drain();
@@ -415,7 +437,7 @@ index 6f325854..8e83410e 100644
      vk_eb_release();
      vk_destroy_buffer(&s_rb_stage);
      vk_destroy_buffer(&s_up_stage);
-@@ -3393,31 +3409,43 @@ static void vk_eng_snapshot_pool_drain(void)
+@@ -3393,31 +3415,43 @@ static void vk_eng_snapshot_pool_drain(void)
      vk_destroy_buffer(&s_snap_st);
  }
  
@@ -470,7 +492,7 @@ index 6f325854..8e83410e 100644
      if (vk_begin()) { vk_eng_release(user, hd); return 0; }
      vk_barrier_image(o->im.img, VK_IMAGE_ASPECT_COLOR_BIT,
                       reused ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_UNDEFINED);
-@@ -3523,6 +3551,154 @@ static u32 vk_eng_depth_snapshot(void* user, u32 depth, u32 w, u32 h)
+@@ -3523,6 +3557,154 @@ static u32 vk_eng_depth_snapshot(void* user, u32 depth, u32 w, u32 h)
      }
      return rc ? 0 : snap;
  }
@@ -625,7 +647,15 @@ index 6f325854..8e83410e 100644
  /* The depth aspect of a D32_SFLOAT target copies out as 32-bit floats, which
   * is what the engine asks for; other depth formats report failure. */
  static int vk_eng_depth_readback(void* user, u32 depth, u32 x, u32 y, u32 w, u32 h,
-@@ -4609,6 +4785,7 @@ static const rsx_draw_backend s_vk_engine_backend = {
+@@ -4375,6 +4557,7 @@ static void vk_eng_flush(void)
+     if (!s_eb_pending) return;
+     s_eb_pending = 0;               /* first: the submit below must not re-enter */
+     vk_submit_and_wait();
++    while (s_eb_dead_n) pvkDestroyImageView(s_vk.device, s_eb_dead_views[--s_eb_dead_n], NULL);
+     s_eb.vb_head = s_eb.ib_head = s_eb.ub_head = s_eb.sb_head = 0;
+     if (s_eb.sets) { pvkResetDescriptorPool(s_vk.device, s_eb.pool, 0); s_eb.sets = 0; }
+     if ((++s_eb.flushes & 0x3FFFu) == 0)
+@@ -4609,6 +4792,7 @@ static const rsx_draw_backend s_vk_engine_backend = {
      .depth_target_release = vk_eng_depth_target_release,
      .depth_snapshot       = vk_eng_depth_snapshot,
      .color_snapshot       = vk_eng_color_snapshot,

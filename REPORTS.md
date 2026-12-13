@@ -387,3 +387,16 @@ Not committed yet; the Thor has not run these changes.
 ### Not checked
 - The Vulkan validation layer. It is not installed and would need a download.
 - Depth formats other than D32: they still take the guest-memory path.
+
+### Draw batching on by default, views die after the flush (2026-12-13)
+
+A 20 s `simpleperf` profile on the Thor in the first level summed to about one core across all threads: the threads were waiting, not computing. Every draw was its own submit plus a fence wait (`VK_DRAW_BATCH` was off). With it on, the batch still averaged 3.3 draws per submission. A flush-reason probe showed 98% of flushes came from `vk_eng_release` destroying the views of the previous depth conversion (`eng_zdepth_as_color` swaps one in every time the depth changes). Those views are now queued and destroyed by `vk_eng_flush` after its wait.
+
+| Thor, first level | fps (in-level samples) |
+|---|---|
+| before (c68e1cc) | ~2.35 |
+| `VK_DRAW_BATCH=1` | 3.3–5.0 |
+| plus deferred view destroys | 4.8–7.9 (most ~6) |
+
+Windows: unchanged at 25–30 fps, picture correct. Thor: picture correct (`run/shots/thor-deadviews.png`).
+Not checked: the Vulkan validation layer (not installed); a level other than the first.
