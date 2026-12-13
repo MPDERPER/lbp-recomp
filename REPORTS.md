@@ -400,3 +400,9 @@ A 20 s `simpleperf` profile on the Thor in the first level summed to about one c
 
 Windows: unchanged at 25–30 fps, picture correct. Thor: picture correct (`run/shots/thor-deadviews.png`).
 Not checked: the Vulkan validation layer (not installed); a level other than the first.
+
+### Render area bounded by the scissor (2026-12-13)
+
+An off-CPU profile at ~6 fps: the main PPU thread spends 47% of its time in a 300 us poll of `cellGcmGetFlipStatus` (guest `0x0037A894`), and the RSX thread 35% in the present's fence wait, i.e. the GPU needs ~50-60 ms a frame. The engine records one render pass per draw with `renderArea` = the whole surface (2560x720 for LBP's main target); on a tiler each pass loads and stores its render area. Bounding it by the draw's scissor (which already clips the draw) gives the Thor ~8 fps (in-level samples 6.2-9.6). Picture unchanged on the Thor and on Windows.
+The present thread (`PS3RECOMP_RSX_PRESENT_THREAD=1`) was tried: 5-8 fps, no gain, left off.
+Next: keep one render pass open across consecutive draws to the same targets.
