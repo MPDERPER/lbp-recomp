@@ -418,3 +418,13 @@ Of a conversion, the compute pass was 60%: it now moves four texels per invocati
 | vectorized conversion | 9.0-10.4 |
 
 Picture unchanged on Windows and the Thor. Next: the depth read without a conversion (the reading draw samples the depth itself), or the CPU side of the frame (~60 ms).
+
+### Stopped: the CPU side of the frame (2026-12-16) - 3 hypotheses failed
+
+Ceiling test (each depth read reuses the last conversion, stale picture, test only): 12.7-17.6 fps, so depth reads cost ~35 ms of a ~105 ms frame and ~70 ms is CPU-side.
+Profile at that ceiling (simpleperf on+off CPU, 10 s): no thread is busy (busiest SPU thread 35% on-CPU, main PPU thread 12%, RSX thread 6%). The main PPU thread is blocked 50% in `cellGcm_fifo_recycle` (waiting for the walker to take the ring's wrap jump, polled with Sleep(1)) and 35% in its flip-status poll (guest 0x0037A894); the RSX thread is asleep 89%; SPU threads idle 69-91% in `spu_taskset_wait_signal`. Guest 0x0037F27C spins ~560k usleep calls/s on the minimum of seven 16-bit SPU progress counters.
+Failed hypotheses (Thor fps, first level, all ~9-10 like the baseline 8.9-11.5):
+1. Walker wake-up latency: `PS3RECOMP_GCM_PPU_PUT_KICK=1` 9.4-11.4.
+2. Whole-ring flushes serialising PPU and walker: `GCM_FIFO_SEGMENT=32768` 7.3-9.8; with put-kick 7.8-10.8.
+3. Vblank/flip handler delivery blocked behind the main thread: `GCM_HANDLER_THREAD=1` 8.4-11.4.
+Not yet known: what the walker is waiting for while the main thread waits on it (an acquire on label 0x41, whose value LBP's vblank handler writes, is the next thing to trace, e.g. with PS3_FTRACE), and whether flips are quantised to 33 ms.
