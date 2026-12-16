@@ -428,3 +428,19 @@ Failed hypotheses (Thor fps, first level, all ~9-10 like the baseline 8.9-11.5):
 2. Whole-ring flushes serialising PPU and walker: `GCM_FIFO_SEGMENT=32768` 7.3-9.8; with put-kick 7.8-10.8.
 3. Vblank/flip handler delivery blocked behind the main thread: `GCM_HANDLER_THREAD=1` 8.4-11.4.
 Not yet known: what the walker is waiting for while the main thread waits on it (an acquire on label 0x41, whose value LBP's vblank handler writes, is the next thing to trace, e.g. with PS3_FTRACE), and whether flips are quantised to 33 ms.
+
+### Frame trace: GPU work now overlaps the SPU job chain (2026-12-16) - Thor ~9.5 -> ~14.5 fps
+
+`PS3_FTRACE` (ps3recomp's who-waits-for-whom timeline) on the Thor, plus two temporary spans (Vulkan present, flip marked done), gave each frame as a serial chain:
+1. the RSX walker blocks on an ACQUIRE of label 0x4E0 for ~85 ms; `PS3RECOMP_SPU_PUT_WATCH=200004E0` shows SPU 0 running the SPURS policy module (image 100) writes it when LBP's SPU job chain ends;
+2. only then the flip's present, ~73 ms: the frame's draws and ~45 depth conversions, recorded during a 10 ms drain before the acquire, sat unsubmitted in the batch until the present;
+3. the flip is marked done, the main thread (waiting on flip status) starts the next frame.
+Fix: when the walker blocks on an ACQUIRE it hands the GPU what it has recorded (`rsx_draw_engine_flush()`, which existed and was unused). The GPU work now runs while the SPUs do; the present takes 4-10 ms.
+
+| Thor, first level | fps (in-level samples) |
+|---|---|
+| before (04a5686) | 8.9-11.5 |
+| flush on a blocked acquire | 13.5-15.9 |
+
+Picture unchanged on the Thor (Windows not run this round, by request).
+Also ruled out on the way (all ~9-10 fps): `SPURS_IDLE_MAX=0`, `PS3RECOMP_SPURS_WORKER_WAKE=1`, both. The SPU job chain (~70 ms a frame, five policy-module threads each ~20% busy, in two bursts) is now the frame's critical path.

@@ -313,6 +313,22 @@ index d9210823..d81f94ff 100644
  }
  
  s32 cellSaveDataDelete(u32 version, const char* dirName,
+diff --git a/libs/video/cellGcmSys.c b/libs/video/cellGcmSys.c
+index 4929d89c..513e57ac 100644
+--- a/libs/video/cellGcmSys.c
++++ b/libs/video/cellGcmSys.c
+@@ -2910,7 +2910,10 @@ static void gcm_rsx_process_fifo_unlocked(void)
+             }
+         }
+                 }
+-                if (sem_blocked) { s_sema_blocked_pass = 1; break; }
++                /* Blocked on an ACQUIRE (LBP: ~80 ms a frame on its SPU job chain):
++                 * hand the GPU what was recorded so far now, so it runs while we
++                 * wait, instead of all of it at the flip's present. */
++                if (sem_blocked) { s_sema_blocked_pass = 1; rsx_draw_engine_flush(); break; }
+                 s_fifo_getoff += 4 + count * 4;
+                 continue;
+             }
 diff --git a/libs/video/rsx_present_thread.h b/libs/video/rsx_present_thread.h
 index d138a60e..03711daa 100644
 --- a/libs/video/rsx_present_thread.h
