@@ -406,3 +406,15 @@ Not checked: the Vulkan validation layer (not installed); a level other than the
 An off-CPU profile at ~6 fps: the main PPU thread spends 47% of its time in a 300 us poll of `cellGcmGetFlipStatus` (guest `0x0037A894`), and the RSX thread 35% in the present's fence wait, i.e. the GPU needs ~50-60 ms a frame. The engine records one render pass per draw with `renderArea` = the whole surface (2560x720 for LBP's main target); on a tiler each pass loads and stores its render area. Bounding it by the draw's scissor (which already clips the draw) gives the Thor ~8 fps (in-level samples 6.2-9.6). Picture unchanged on the Thor and on Windows.
 The present thread (`PS3RECOMP_RSX_PRESENT_THREAD=1`) was tried: 5-8 fps, no gain, left off.
 Next: keep one render pass open across consecutive draws to the same targets.
+
+### GPU time is the depth read, not the render passes (2026-12-16)
+
+GPU timestamps per kind of work (Thor, first level, per 5 s): depth_as_color ~2150 ms over ~1900 conversions (~1.1 ms each), all draw passes ~115 ms, clears and the rest ~4 ms. LBP draws an object (LEQUAL, depth write, full-screen scissor) and reads the 2560x720 depth back as A8R8G8B8 about 45 times a frame, so every read converts the whole depth again. Ruled out with measurements: merging consecutive draws into one render pass (slower on Adreno: 5.8-7.1 fps), dropping the barrier between passes (no change), converting only the area written since the last read (the writers' scissor covers >=90% of the target in 98.5% of conversions).
+Of a conversion, the compute pass was 60%: it now moves four texels per invocation with 16-byte loads and stores (same rounding function, bit-identical), 0.70 -> 0.32 ms, a conversion 1.16 -> 0.86 ms.
+
+| Thor, first level | fps (in-level samples) |
+|---|---|
+| render area = scissor (cad23e9) | ~8.5 |
+| vectorized conversion | 9.0-10.4 |
+
+Picture unchanged on Windows and the Thor. Next: the depth read without a conversion (the reading draw samples the depth itself), or the CPU side of the frame (~60 ms).
