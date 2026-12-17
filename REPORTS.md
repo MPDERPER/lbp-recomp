@@ -444,3 +444,8 @@ Fix: when the walker blocks on an ACQUIRE it hands the GPU what it has recorded 
 
 Picture unchanged on the Thor (Windows not run this round, by request).
 Also ruled out on the way (all ~9-10 fps): `SPURS_IDLE_MAX=0`, `PS3RECOMP_SPURS_WORKER_WAKE=1`, both. The SPU job chain (~70 ms a frame, five policy-module threads each ~20% busy, in two bursts) is now the frame's critical path.
+
+### After the flush: the SPU job chain is the frame (2026-12-17)
+
+At ~14.5 fps the frame is the RSX's wait on label 0x4E0 (~70 ms, LBP's SPURS job chain) plus a 4-10 ms present. Tried on the Thor, none moved it (all 13.9-17.0 fps like the baseline): `PS3RECOMP_SPURS_WORKER_WAKE=1`, with `SPURS_IDLE_MAX=0`; pinning every game thread to cpu3-7 with `taskset` (threads did wander onto the A510 cores before). Cores run at ~2.3 of 2.8 GHz and the X3 at ~2.5 of 3.2 GHz during the level.
+What the chain looks like (trace with temporary SPU spans, an older slower build): ~370 policy-module runs a frame, median 0.04 ms, at least one lane busy ~58 ms of the wait; the job workers use only ~11% of a core each and the whole process ~1.4 cores. So the chain is a long series of small dependent links, not computation. Next: one run with both the SPU spans and an on/off-CPU profile, to see what each link waits on.
