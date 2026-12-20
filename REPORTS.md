@@ -449,3 +449,18 @@ Also ruled out on the way (all ~9-10 fps): `SPURS_IDLE_MAX=0`, `PS3RECOMP_SPURS_
 
 At ~14.5 fps the frame is the RSX's wait on label 0x4E0 (~70 ms, LBP's SPURS job chain) plus a 4-10 ms present. Tried on the Thor, none moved it (all 13.9-17.0 fps like the baseline): `PS3RECOMP_SPURS_WORKER_WAKE=1`, with `SPURS_IDLE_MAX=0`; pinning every game thread to cpu3-7 with `taskset` (threads did wander onto the A510 cores before). Cores run at ~2.3 of 2.8 GHz and the X3 at ~2.5 of 3.2 GHz during the level.
 What the chain looks like (trace with temporary SPU spans, an older slower build): ~370 policy-module runs a frame, median 0.04 ms, at least one lane busy ~58 ms of the wait; the job workers use only ~11% of a core each and the whole process ~1.4 cores. So the chain is a long series of small dependent links, not computation. Next: one run with both the SPU spans and an on/off-CPU profile, to see what each link waits on.
+
+### The in-level freezes: a ring-wrap deadlock (2026-12-21)
+
+Every 6-7 s the level froze for 2 s or ~5 s (fps samples of 0.5-5). A label probe showed each freeze starts with the walker's `get` at the end of the 4 MB command ring (0x3E....-0x3F....): LBP's buffer-full callback (`cellGcm_fifo_recycle`) writes a JUMP to the ring start and waited until the walker took it, while the walker sat on an ACQUIRE of label 0x4D0 (==2) or 0x410 (==1) that LBP's main thread sets (guest 0x007A4A2C) only after that callback returns. The 2 s no-progress bound of the recycle wait or the acquire's own 2000 ms bound broke it, sometimes one after the other.
+Fix: the recycle stops waiting when the walker sits on the acquire it blocked on and is in the back half of the ring (the title then has half a ring before it could reach unread commands; every later wrap still waits as before).
+
+Thor at stock clocks (an underclock was on in some earlier Thor runs, from about 2026-12-17; numbers before this entry may be low), first level, ~140 s window, alternating runs:
+
+| | FPS samples | freezes (<3 fps) | fps outside freezes |
+|---|---|---|---|
+| before (652b765) | 90, 91 | 16, 18 | 13.9, 14.2 |
+| ring-wrap fix | 162, 157, 155 | 0, 0, 0 | 14.8, 14.7, 14.8 |
+
+The FPS line prints once per fixed number of frames, so ~1.75x the lines means ~1.75x the frames shown in the same time. Picture unchanged on the Thor (Windows not run, by request).
+Also ruled out with stock or under-clock A/Bs: `SPU_DMA_REPEAT_BACKOFF_MS=29000` (no repeat episodes happen in the level), `PS3RECOMP_GCM_FLIP_PACING=adaptive`, `SPURS_IDLE_PROBE=0` (slower).
