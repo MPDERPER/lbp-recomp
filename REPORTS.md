@@ -462,7 +462,7 @@ Thor at stock clocks (an underclock was on in some earlier Thor runs, from about
 | before (652b765) | 90, 91 | 16, 18 | 13.9, 14.2 |
 | ring-wrap fix | 162, 157, 155 | 0, 0, 0 | 14.8, 14.7, 14.8 |
 
-The FPS line prints once per fixed number of frames, so ~1.75x the lines means ~1.75x the frames shown in the same time. Picture unchanged on the Thor (Windows not run, by request).
+Correction (2026-12-21): this entry and the message of 815dcd3 first derived "~1.75x the frames" from the number of FPS lines, but the line prints about once a second, not per N frames. Measured properly (`scripts/fps_level.py`, total frames / total time, freezes included) the fix took the true average from 8.0-8.1 to 14.7-14.8 fps (~1.8x). Picture unchanged on the Thor (Windows not run, by request).
 Also ruled out with stock or under-clock A/Bs: `SPU_DMA_REPEAT_BACKOFF_MS=29000` (no repeat episodes happen in the level), `PS3RECOMP_GCM_FLIP_PACING=adaptive`, `SPURS_IDLE_PROBE=0` (slower).
 
 ### The blocked-acquire flush no longer waits for the GPU (2026-12-21) - Thor ~14.8 -> ~16 fps
@@ -478,4 +478,22 @@ Fix: a new flush reason, RSX_BE_FLUSH_KICK, used only by that flush; the Vulkan 
 | async kick | 150, 154, 157 | 1, 0, 1 | 16.0, 15.5, 16.4 |
 
 Picture unchanged on the Thor. Not run: Windows (by request; the engine change applies there too), the Vulkan validation layer. The occasional single sub-3 fps sample is not yet explained.
-Still open: per frame the SPUs are idle 26-41 ms of the ~75-90 ms (traced) 0x4E0 wait while the main thread waits on flip status; no PPU thread runs then either, and probing more often (`SPURS_IDLE_MAX` 0/1/2: 10.6/15.3/15.1 fps) does not find the work sooner, so the next job list really becomes ready later. What releases it is the next thing to find.
+Still open: per frame the SPUs are idle 26-41 ms of the ~75-90 ms (traced) 0x4E0 wait while the main thread waits on flip status; no PPU thread runs then either, and probing more often (`SPURS_IDLE_MAX` 0/1/2: 10.6/15.3/15.1 fps) does not find the work sooner, so the next job list really becomes ready later. What releases it is the next thing to find. (Wrong: see the next entry. The work was ready; the scheduler did not look.)
+
+### LBP's job lists start on time: real SPURS admission (2026-12-21) - Thor ~15.7 -> ~21 fps
+
+The 20-28 ms per frame with idle SPUs was the scheduler. LBP's 14 SPURS workloads are WWS job queues (MAIN, PRE_SKIN, ... SPLUID0/1, MAIN_JOB_ASYNC0/1). It sets SPLUID's ready count to 8 about 15 ms into a frame. By default ps3recomp spends one count per admission, so eight empty runs used it up within 0.2 ms, before the list could run. After that only idle probes find it: all backed-off queues fall due on the same 16th pass, there are 5 lanes, so a queue can wait three rounds. The earlier entries missed this because the gap analysis dropped runs under 0.2 ms, and because the back-off switches were tested while the walker still blocked on the GPU.
+`SPURS_IDLE_PROBE=0` leaves the count alone, as the real kernel does; the job manager clears it itself (ps3recomp added the mode for Resistance 3, which uses the same job manager). `PS3RECOMP_GCM_FLIP_PACING=adaptive` completes a flip when it executes instead of on the next 60 Hz tick. Both are now Android defaults in `game/main.cpp`.
+
+Thor, stock clocks, first level, true average (freezes included):
+
+| | fps | median frame | stalls > 1 s |
+|---|---|---|---|
+| before (1386198) | 16.0, 15.3 | 62 ms | 0, 1 |
+| back-off 1 / 2 (`SPURS_IDLE_MAX`) | 18.0 / 18.8 | 54 / 51 ms | 1 / 1 |
+| real admission | 19.9 | 51 ms | 0 |
+| real admission + adaptive flips | 20.9, 21.0 | 48 ms | 0, 0 |
+
+No further gain from `PS3RECOMP_SPURS_WORKER_WAKE` (20.8), `PS3RECOMP_SPURS_STORE_WAKE` (20.9) or `PS3RECOMP_GCM_PPU_PUT_KICK` (21.2). Picture correct in the level and the intro movie.
+Not checked: the build with these as defaults (the Thor lost its connection during that run; the numbers come from the same switches in env.txt), Windows (its defaults are unchanged), levels other than the first.
+Known issue: 1 of ~45 Thor runs quit by itself during boot with a clean `sys_process_exit(0)`, the same as the intermittent quit on Windows. Not yet investigated.

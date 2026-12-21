@@ -574,6 +574,11 @@ int main(int, char**)
     setenv("GCM_SEMA_ACQUIRE_MS", "2000", 0);
     /* Unbatched, every draw is a submit plus a fence wait: ~1 ms each on Adreno, 400 ms a frame in level. */
     setenv("VK_DRAW_BATCH", "1", 0);
+    /* LBP asks for 8 SPUs per job list (WWS job manager) and clears the count itself. Spending it on
+     * admission used it up before the list could run, and a slow idle probe found the work 50 ms later. */
+    setenv("SPURS_IDLE_PROBE", "0", 0);
+    /* Complete a flip when it executes, not on the next 60 Hz tick; label 0x41 still paces LBP to 30 fps. */
+    setenv("PS3RECOMP_GCM_FLIP_PACING", "adaptive", 0);
     snprintf(path, sizeof path, "%s/env.txt", base);
     if (FILE* f = fopen(path, "r")) {   /* test switches (PAD_AUTOPRESS=1, ...) without a rebuild */
         char line[1024];
