@@ -498,10 +498,19 @@ No further gain from `PS3RECOMP_SPURS_WORKER_WAKE` (20.8), `PS3RECOMP_SPURS_STOR
 Not checked: the build with these as defaults (the Thor lost its connection during that run; the numbers come from the same switches in env.txt), Windows (its defaults are unchanged), levels other than the first.
 Known issue: 1 of ~45 Thor runs quit by itself during boot with a clean `sys_process_exit(0)`, the same as the intermittent quit on Windows. Not yet investigated.
 
-### Why some boots quit while loading (2026-12-21) - fix written, not yet run on a device
+### Why some boots quit while loading (2026-12-21) - fixed, proven on the Thor (2026-12-22)
 
 34 of 205 logged boots with a finished loader thread ended in a clean `sys_process_exit(0)` a second or so in, on Windows and on the Thor. In 32 of them LBP never opened its update files (`patch5`-`patch8.farc`, `patch.sdat`), so the 1.30 executable ran on the unpatched disc data.
 - The loader's *Caches* step (guest 0x00076954) mounts the update only if the byte at 0x009626B0 is set. *BootCheck* (0x00379ABC) sets it at once when `cellGameBootCheck` reports the PATCH attribute; otherwise a JobManagerWorker job (0x00379EC0) sets it whenever its `cellGameDataCheck` is done.
 - ps3recomp always reported no attributes, so the two threads raced. The worker's first 10 ms poll (lr 0x0037A0D0) shows who won: worker first in 119 of 119 good boots, loader first in 32 of 32 boots without the update. The other 2 early quits had the update mounted and have another cause.
 Fix: `PS3_GAME_BOOT_PATCH=1` (ps3recomp `cellGame.c`, off by default; on in `game/main.cpp` and `scripts/run_windows.sh`, because this port is always built from the 1.30 update) reports the PATCH attribute, and `cellGamePatchCheck` opens the update's directory. The loader then sets the flag itself.
-Checked: ps3recomp's `test_game_patchcheck.c`, extended for a patched boot, passes; the APK builds. Not checked: any boot on the Thor or Windows. Planned: a test build that delays the worker's check, so the old behaviour must fail every time and the fix must pass every time.
+Checked: ps3recomp's `test_game_patchcheck.c`, extended for a patched boot, passes; the APK builds.
+Proven on the Thor with a test build that delays the worker's check by 300 ms, so the loader always wins the race (temporary switch, not in the source). Boots alternated, 45 s each:
+
+| | boots | result |
+|---|---|---|
+| `PS3_GAME_BOOT_PATCH=0` | 2 | both quit with `sys_process_exit(0)`, no update file opened |
+| `PS3_GAME_BOOT_PATCH=1` | 2 | both opened `patch5`-`patch8.farc` and `patch.sdat` and played the intro |
+
+The clean build then ran 230 s into the first level: 21.0 fps true average, median frame 48.1 ms, no stall over 1 s, picture correct. That run used no switches, so it also covers the SPURS and flip defaults of 8ff3d90, which had only been measured through env.txt.
+Not checked: Windows (the PC was in use). The 2 quits with the update mounted are still unexplained.
