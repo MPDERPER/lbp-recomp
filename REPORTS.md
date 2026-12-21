@@ -497,3 +497,11 @@ Thor, stock clocks, first level, true average (freezes included):
 No further gain from `PS3RECOMP_SPURS_WORKER_WAKE` (20.8), `PS3RECOMP_SPURS_STORE_WAKE` (20.9) or `PS3RECOMP_GCM_PPU_PUT_KICK` (21.2). Picture correct in the level and the intro movie.
 Not checked: the build with these as defaults (the Thor lost its connection during that run; the numbers come from the same switches in env.txt), Windows (its defaults are unchanged), levels other than the first.
 Known issue: 1 of ~45 Thor runs quit by itself during boot with a clean `sys_process_exit(0)`, the same as the intermittent quit on Windows. Not yet investigated.
+
+### Why some boots quit while loading (2026-12-21) - fix written, not yet run on a device
+
+34 of 205 logged boots with a finished loader thread ended in a clean `sys_process_exit(0)` a second or so in, on Windows and on the Thor. In 32 of them LBP never opened its update files (`patch5`-`patch8.farc`, `patch.sdat`), so the 1.30 executable ran on the unpatched disc data.
+- The loader's *Caches* step (guest 0x00076954) mounts the update only if the byte at 0x009626B0 is set. *BootCheck* (0x00379ABC) sets it at once when `cellGameBootCheck` reports the PATCH attribute; otherwise a JobManagerWorker job (0x00379EC0) sets it whenever its `cellGameDataCheck` is done.
+- ps3recomp always reported no attributes, so the two threads raced. The worker's first 10 ms poll (lr 0x0037A0D0) shows who won: worker first in 119 of 119 good boots, loader first in 32 of 32 boots without the update. The other 2 early quits had the update mounted and have another cause.
+Fix: `PS3_GAME_BOOT_PATCH=1` (ps3recomp `cellGame.c`, off by default; on in `game/main.cpp` and `scripts/run_windows.sh`, because this port is always built from the 1.30 update) reports the PATCH attribute, and `cellGamePatchCheck` opens the update's directory. The loader then sets the flag itself.
+Checked: ps3recomp's `test_game_patchcheck.c`, extended for a patched boot, passes; the APK builds. Not checked: any boot on the Thor or Windows. Planned: a test build that delays the worker's check, so the old behaviour must fail every time and the fix must pass every time.

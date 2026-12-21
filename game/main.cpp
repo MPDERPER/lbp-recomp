@@ -568,6 +568,7 @@ int main(int, char**)
     setenv("PS3RECOMP_VK_GUEST_PROGRAMS", "1", 0);
     setenv("PS3RECOMP_FULLSCREEN", "1", 0);
     setenv("PS3_TITLE", "LittleBigPlanet", 0);
+    setenv("PS3_GAME_BOOT_PATCH", "1", 0);   /* the EBOOT is the 1.30 update's */
     /* LBP's flips wait on label 0x41, which its vblank handler sets every 2nd vblank:
      * honouring the acquire gives 30 fps; skipping it ran the intro movie at 2x. */
     setenv("GCM_SEMA_ACQUIRE", "1", 0);
