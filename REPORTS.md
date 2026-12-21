@@ -464,3 +464,18 @@ Thor at stock clocks (an underclock was on in some earlier Thor runs, from about
 
 The FPS line prints once per fixed number of frames, so ~1.75x the lines means ~1.75x the frames shown in the same time. Picture unchanged on the Thor (Windows not run, by request).
 Also ruled out with stock or under-clock A/Bs: `SPU_DMA_REPEAT_BACKOFF_MS=29000` (no repeat episodes happen in the level), `PS3RECOMP_GCM_FLIP_PACING=adaptive`, `SPURS_IDLE_PROBE=0` (slower).
+
+### The blocked-acquire flush no longer waits for the GPU (2026-12-21) - Thor ~14.8 -> ~16 fps
+
+A trace with temporary spans (each SPURS policy-module run with its wall and CPU time, each dispatch, each vblank tick, the flush) showed:
+- policy-module runs are CPU-bound (wall ~= CPU), so no sleep inside them (rules out the DMA repeat back-off);
+- the flush added at the blocked ACQUIRE (652b765) was submit-and-wait: the walker sat ~77 ms per frame in a GPU fence wait, on the thread that also ticks the vblank (0-1 ticks during it, then a burst), and the 0x4E0 acquire could only end after it.
+Fix: a new flush reason, RSX_BE_FLUSH_KICK, used only by that flush; the Vulkan backend submits the batch and returns (`vk_eng_flush_async`). The command buffer, fence, rings, descriptor pool and deferred views stay owned by it until `vk_eng_settle()` waits; every former "flush if pending" site, the batched draw before it takes ring space, the staging upload and `vk_submit_and_wait` settle first. Flush now <1 ms, vblank ticks keep running (5-6 per wait).
+
+| Thor, stock clocks, ~140 s | FPS samples | freezes (<3 fps) | fps outside freezes |
+|---|---|---|---|
+| ring-wrap fix (815dcd3) | 162, 157, 155, 161 | 0, 0, 0, 0 | 14.7-14.8 |
+| async kick | 150, 154, 157 | 1, 0, 1 | 16.0, 15.5, 16.4 |
+
+Picture unchanged on the Thor. Not run: Windows (by request; the engine change applies there too), the Vulkan validation layer. The occasional single sub-3 fps sample is not yet explained.
+Still open: per frame the SPUs are idle 26-41 ms of the ~75-90 ms (traced) 0x4E0 wait while the main thread waits on flip status; no PPU thread runs then either, and probing more often (`SPURS_IDLE_MAX` 0/1/2: 10.6/15.3/15.1 fps) does not find the work sooner, so the next job list really becomes ready later. What releases it is the next thing to find.
