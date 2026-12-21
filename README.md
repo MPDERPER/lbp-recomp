@@ -17,7 +17,7 @@ The live bars are on the [milestones page](https://github.com/MPDERPER/lbp-recom
 | 4 | Settings, resolution scale, a launcher that imports a dump, stable saves | `░░░░░░░░░░` 0 of 4 |
 | — | Contributor setup: a clone that builds on any PC; fixes sent upstream | `░░░░░░░░░░` 0 of 2 |
 
-**Where it stands (2026-12-21):** the first story level runs on Windows and on the AYN Thor with a correct picture. On the Thor it averages about 21 fps at stock clocks (30 is the game's own frame rate), up from 1.4 when it first appeared. Some boots, about one in five of those logged so far, quit by themselves while loading: the game sometimes looks for its update before a worker thread has found it. That cause is known, and a fix waits on the branch `fix/patched-boot` until it has run on a device ([#7](https://github.com/MPDERPER/lbp-recomp/issues/7)). Touch controls are not built yet, and phones and levels after the first are untested.
+**Where it stands (2026-12-21):** the first story level runs on Windows and on the AYN Thor with a correct picture. On the Thor it averages about 21 fps at stock clocks (30 is the game's own frame rate), up from 1.4 when it first appeared. Some boots, about one in six of those logged so far, quit by themselves while loading: the game sometimes looks for its update before a worker thread has found it. That cause is known, and a fix waits on the branch `fix/patched-boot` until it has run on a device ([#7](https://github.com/MPDERPER/lbp-recomp/issues/7)). Touch controls are not built yet, and phones and levels after the first are untested.
 
 ## How it works
 
