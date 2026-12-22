@@ -432,10 +432,74 @@ index 4929d89c..f980b96a 100644
          if (s_fifo_getoff != last_get) { last_get = s_fifo_getoff; idle = 0; }
          else idle++;
 diff --git a/libs/video/rsx_draw_engine.c b/libs/video/rsx_draw_engine.c
-index f8a97a62..7dc5b2af 100644
+index f8a97a62..f1a19f79 100644
 --- a/libs/video/rsx_draw_engine.c
 +++ b/libs/video/rsx_draw_engine.c
-@@ -4203,7 +4203,7 @@ void rsx_draw_engine_set_display_buffer(u32 buffer_id, u32 location, u32 offset,
+@@ -141,6 +141,7 @@ typedef struct {
+     u32 conv;              /* depth_as_color of the depth at conv_serial, or 0 */
+     u32 conv_w, conv_h, conv_fmt;
+     u64 conv_serial;
++    u64 conv_pass;         /* g.pass_serial it may still be shared in, or 0 */
+     u32 last_use;          /* g.frames when last bound or sampled             */
+     u32 ext_w, ext_h;      /* the largest clip it was bound with: past it,
+                             * nothing was drawn or cleared (eng_clear_rect) */
+@@ -1306,6 +1307,7 @@ static u32 eng_zdepth_snapshot(u32 slot, u32 tex_w, u32 tex_h)
+  * as A8R8G8B8 or DEPTH16 goes through guest memory even when the backend can
+  * convert it itself (eng_zdepth_as_color). */
+ static int s_depth_via_guest;
++static int eng_feedback_per_pass(void);
+ 
+ /* A Z24S8 depth target read as a linear A8R8G8B8 texture of its own pitch:
+  * a deferred renderer rebuilding depth from the bytes. Storing it into guest
+@@ -1322,7 +1324,12 @@ static int s_depth_via_guest;
+  * A Z16 depth target read as a linear DEPTH16 texture of its own pitch, a
+  * shadow map, takes the same way: without it every read of a freshly
+  * rendered shadow map is a wait for the GPU plus a decode and an upload of
+- * up to 2 MB. Returns the view, or 0 for the store through guest memory. */
++ * up to 2 MB. Returns the view, or 0 for the store through guest memory.
++ * With PS3RECOMP_ENG_FEEDBACK_PER_PASS=1 the draws of one pass share the
++ * conversion its first read had, as they share a colour copy
++ * (eng_feedback_shared): LittleBigPlanet draws its scene over depth an
++ * earlier pass laid down, reading the depth and writing the same values, and
++ * was converted 2560x720 again for each of ~60 draws. */
+ static u32 eng_zdepth_as_color(u32 slot, const rsx_dsp_texture* t)
+ {
+     eng_zdepth* z = &g.zdepths[slot];
+@@ -1339,7 +1346,8 @@ static u32 eng_zdepth_as_color(u32 slot, const rsx_dsp_texture* t)
+     if (!t->width || !t->height || t->width > used_w || t->height > used_h ||
+         t->pitch != z->pitch)
+         return 0;
+-    if (!z->conv || z->conv_serial != z->depth_serial || z->conv_fmt != base_fmt ||
++    const int shared = eng_feedback_per_pass() && z->conv_pass && z->conv_pass == g.pass_serial;
++    if (!z->conv || (z->conv_serial != z->depth_serial && !shared) || z->conv_fmt != base_fmt ||
+         z->conv_w != t->width || z->conv_h != t->height) {
+         const u32 tex = g.be->depth_as_color(g.be->user, z->handle, t->width, t->height,
+                                              base_fmt);
+@@ -1349,6 +1357,7 @@ static u32 eng_zdepth_as_color(u32 slot, const rsx_dsp_texture* t)
+         z->conv_w = t->width; z->conv_h = t->height; z->conv_fmt = base_fmt;
+         z->conv_serial = z->depth_serial;
+     }
++    if (z->conv_serial == z->depth_serial) z->conv_pass = g.pass_serial;
+     return g.be->surface_view(g.be->user, z->conv, t->remap & 0xFFFFu, t->format);
+ }
+ 
+@@ -3981,6 +3990,7 @@ static void sink_clear(void* user, const rsx_dispatch* r, u32 mask)
+              * Past a partial clear the rest still holds what was drawn. */
+             if (!partial) g.zdepths[zslot].had_write = 0;
+             g.zdepths[zslot].snapshot_valid = 0;
++            g.zdepths[zslot].conv_pass = 0;
+             eng_zdepth_wrote(zslot, &sf);
+         }
+     }
+@@ -4183,6 +4193,7 @@ void rsx_draw_engine_method(u32 method, u32 arg)
+      * (0xE9xx, 0xEBxx) encode the subchannel bits as part of the address;
+      * preserve them with the wider mask. */
+     u32 m = (method >= 0xE000u) ? (method & 0xFFFCu) : (method & 0x1FFCu);
++    if (m == 0x1FD8u) g.pass_serial++;   /* texture cache invalidate: the title wants fresh texels */
+     eng_texture_decode_invalidate(m, arg);
+     rsx_dispatch_method(&g.rsx, m, arg);
+ }
+@@ -4203,7 +4214,7 @@ void rsx_draw_engine_set_display_buffer(u32 buffer_id, u32 location, u32 offset,
  void rsx_draw_engine_flush(void)
  {
      if (g.ready && g.be->submit_and_wait)
@@ -998,6 +1062,60 @@ index 6f325854..85bb5f12 100644
      .pipeline_create      = vk_eng_pipeline_create,
      .pipeline_release     = vk_eng_pipeline_release,
      .bind_targets         = vk_eng_bind_targets,
+diff --git a/libs/video/tests/test_rsx_draw_engine.c b/libs/video/tests/test_rsx_draw_engine.c
+index a5c58e09..fdd476c9 100644
+--- a/libs/video/tests/test_rsx_draw_engine.c
++++ b/libs/video/tests/test_rsx_draw_engine.c
+@@ -2279,6 +2279,41 @@ static void test_depth_read_as_argb_on_gpu(void)
+     engine_down();
+ }
+ 
++/* Draws that sample the zeta they are bound to, depth writes on (LittleBigPlanet's second geometry
++ * pass, over depth its first one laid down). Run both ways, as test_feedback_per_pass. */
++static void test_depth_feedback_per_pass(void)
++{
++    const char* e = getenv("PS3RECOMP_ENG_FEEDBACK_PER_PASS");
++    const int per = !(e && *e && atoi(e) != 0);
++    printf("-- own-zeta reads%s\n", per ? " (converted after every depth write, the default)" : " (one a pass, opted in)");
++    engine_up();
++    rsx_draw_backend be = g_stub_backend;
++    be.depth_as_color = stub_depth_as_color;
++    rsx_draw_engine_set_backend(&be);
++    g_argb_calls = 0; g_argb_fail = 0;
++    depth_pass_then_read_ex(256u * 4u, 1);
++    m(M_DEPTH_TEST, 1u);
++    m(M_DEPTH_WRITE, 1u);
++    draw_triangle(); draw_triangle(); draw_triangle();
++    CHECK(g_argb_calls == (per ? 3 : 1), "three draws in one pass: %d conversion(s) (%d)", per ? 3 : 1, g_argb_calls);
++
++    int want = g_argb_calls + (per ? 2 : 1);
++    m(M_CLEAR_BUFFERS, 1u);                 /* depth only */
++    draw_triangle(); draw_triangle();
++    CHECK(g_argb_calls == want, "a depth clear makes a new one (%d, want %d)", g_argb_calls, want);
++
++    want = g_argb_calls + (per ? 2 : 1);
++    m(0x1FD8u, 1u);                         /* the title invalidates its texture cache */
++    draw_triangle(); draw_triangle();
++    CHECK(g_argb_calls == want, "so does a texture cache invalidate (%d, want %d)", g_argb_calls, want);
++
++    want = g_argb_calls + (per ? 2 : 1);
++    m(M_COLOR_A_OFFSET, 0x90000u);
++    draw_triangle(); draw_triangle();
++    CHECK(g_argb_calls == want, "and another target set (%d, want %d)", g_argb_calls, want);
++    engine_down();
++}
++
+ static void test_z16_read_as_depth16_on_gpu(void)
+ {
+     printf("-- Z16 zeta read as DEPTH16, converted by the backend\n");
+@@ -3082,6 +3117,7 @@ int main(int argc, char** argv)
+     test_depth_snapshot_release();
+     test_depth_snapshot_refilled_in_place();
+     test_depth_read_as_argb_on_gpu();
++    test_depth_feedback_per_pass();
+     test_z16_read_as_depth16_on_gpu();
+     test_full_tables_evict_the_oldest();
+     test_color_read_as_float();
 diff --git a/libs/video/vulkan/rsx_vk_depth_argb.comp b/libs/video/vulkan/rsx_vk_depth_argb.comp
 new file mode 100644
 index 00000000..523b2ea3

@@ -266,8 +266,10 @@ static DWORD WINAPI frame_clock(LPVOID)
             /* Present on a guest flip. A present on a fixed clock can catch the
              * drain mid-frame and flash a partial one. Before the first flip
              * present freely, so the window is not blank during boot. */
+            /* Take the pending flag too: left set, the next pass presented the same frame again. */
+            const int pending = cellGcm_take_flip_pending();
             unsigned fc = cellGcm_flip_request_count();
-            if (fc != last_flip) {
+            if (pending || fc != last_flip) {
                 present_guest_frame();
                 last_flip = fc;
             } else if (fc == 0) {
@@ -580,6 +582,11 @@ int main(int, char**)
     setenv("SPURS_IDLE_PROBE", "0", 0);
     /* Complete a flip when it executes, not on the next 60 Hz tick; label 0x41 still paces LBP to 30 fps. */
     setenv("PS3RECOMP_GCM_FLIP_PACING", "adaptive", 0);
+    /* LBP reads its 2560x720 depth in ~60 draws a frame, over depth an earlier pass laid down: convert it
+     * once a pass, not once a draw (~20 ms of GPU time a frame on Adreno 740). */
+    setenv("PS3RECOMP_ENG_FEEDBACK_PER_PASS", "1", 0);
+    /* SPU floats run natively in the SPU's own rounding mode: same bits as the emulation, about a quarter less SPU time. */
+    setenv("SPU_FLOAT_RZ", "1", 0);
     snprintf(path, sizeof path, "%s/env.txt", base);
     if (FILE* f = fopen(path, "r")) {   /* test switches (PAD_AUTOPRESS=1, ...) without a rebuild */
         char line[1024];

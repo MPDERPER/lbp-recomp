@@ -9,6 +9,7 @@ def level(path):
             v = l.split('env.txt: ')[1].strip()
             if v.split('=')[0] not in ('PAD_LOG', 'PS3RECOMP_VK_FPS'): env.append(v)
         if 'voiceover.fsb' in l: on = True
+        if '.bik' in l: on = False   # after ~3 min without input the game plays a 30 fps video
         m = on and P.search(l)
         if not m: continue
         f, avg, mx = map(float, m.groups())

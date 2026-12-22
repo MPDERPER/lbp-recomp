@@ -512,5 +512,46 @@ Proven on the Thor with a test build that delays the worker's check by 300 ms, s
 | `PS3_GAME_BOOT_PATCH=0` | 2 | both quit with `sys_process_exit(0)`, no update file opened |
 | `PS3_GAME_BOOT_PATCH=1` | 2 | both opened `patch5`-`patch8.farc` and `patch.sdat` and played the intro |
 
-The clean build then ran 230 s into the first level: 21.0 fps true average, median frame 48.1 ms, no stall over 1 s, picture correct. That run used no switches, so it also covers the SPURS and flip defaults of 8ff3d90, which had only been measured through env.txt.
+The clean build then ran 230 s into the first level: 21.0 fps true average, median frame 48.1 ms, no stall over 1 s, picture correct. That run used no switches, so it also covers the SPURS and flip defaults of 8ff3d90, which had only been measured through env.txt. (The fps here are too high: see the next entry.)
 Not checked: Windows (the PC was in use). The 2 quits with the update mounted are still unexplained.
+
+### Correction: every fps number above is too high (2026-12-22)
+
+`[RSX FPS]` counts host presents, not the game's frames, and since Gate 2 `frame_clock` in `game/main.cpp` presented most frames twice: it left the flip-pending flag set, so its next pass presented the same frame again. Found by counting flips in a frame trace (58 in 5 s, 11.6 fps) next to an fps line of ~20.
+Fixed: the pending flag is taken with the flip, so one flip is one present and `scripts/fps_level.py` counts game frames. The fix itself does not make the game faster (12.4 -> 12.7 fps).
+
+| Thor, stock clocks, first level | reported | game frames |
+|---|---|---|
+| ring-wrap entry, "before" (652b765) | 8.0-8.1 | ~4.8 (292 flips in a 60 s trace) |
+| async kick | ~16 | ~9.2 (46 flips in 5 s) |
+| real admission + adaptive flips (8ff3d90) | 20.9-21.0 | 12.1-12.4 (flip counter in 7 logs) |
+
+Numbers without a flip count next to them, Windows included, are unverified: up to 2x too high. The steps were real, and the last one was measured again with the fixed counter: `SPURS_IDLE_PROBE=1` with fixed flips 8.8 fps, real admission alone 10.5, with adaptive flips 12.7. An earlier remark that tracing doubles the frame time was the same error.
+
+### The depth is converted once a pass, not once a draw (2026-12-22) - Thor 13.8 -> 20.5 fps
+
+A trace of every fence wait showed the level was limited by the GPU: the batch kicked at the 0x4E0 acquire ran ~66 ms of an ~80 ms frame, and the walker waited for it. A log of two frames showed why: 63 conversions of the 2560x720 depth to A8R8G8B8 a frame. LBP lays down all depth in one pass, then draws the scene over it (LEQUAL, depth writes on) with a shader that reads that same depth. Each draw counted as a depth write, so the next one converted the whole depth again, although it held the same values.
+Fix: ps3recomp's opt-in rule for colour targets, `PS3RECOMP_ENG_FEEDBACK_PER_PASS=1` (draws of one pass share one copy), now covers the depth conversion too. A depth clear, a texture cache invalidate (0x1FD8) from the game and a new target set each end the sharing. On by default on Android only.
+
+| Thor, stock clocks, same build, alternating | fps | median frame |
+|---|---|---|
+| off | 13.8, 13.8 | 69 ms |
+| on | 20.6, 20.3 | 48 ms |
+
+Checked: `test_rsx_draw_engine.c`, extended for this, run on the Thor both ways: the new checks fail without the fix and all pass with it. The level picture with it on differs less from off (54.5 dB PSNR) than two runs of the same setting differ from each other (42-44 dB).
+Also tried: `PS3RECOMP_VK_DIRECT_PRESENT=1`, no more frames, left off.
+Not checked: Windows (the PC was in use; its defaults are unchanged), the Vulkan validation layer, and any scene but the opening of the first level. An object drawn in the second pass but missing from the first would not show in the depth that later draws of that pass read.
+
+### SPU floats run natively (2026-12-22) - Thor 20.4 -> 24.4 fps
+
+`SPU_FLOAT_RZ=1` (ps3recomp opt-in, arm64) runs SPU code in round-toward-zero with flush-to-zero, so single-precision maths needs no emulation. While the GPU was the limit it changed nothing (12.7 fps both ways, although SPU time fell from 142 to 103 ms a frame). With the depth fix in:
+
+| Thor, stock clocks, same build, alternating | fps | median frame |
+|---|---|---|
+| off | 20.4, 20.3 | 49 ms |
+| on | 24.3, 24.4 | 41 ms |
+
+On by default on Android now. ps3recomp's `test_spu_float_exact.c`, run on the Thor: 446,840,832 lanes bit-identical in both modes, and no mismatch in double precision.
+The final build, no switches set, ran 193 s in the first level: 24.0 fps (4634 frames), median frame 41.9 ms, worst 0.4 s; 25.0 fps in the first 30 s, ~23.6 after two minutes (the slow drop is unexplained). The picture was compared at 73 s: on against off 46.4 dB, two runs of off 41.6 dB.
+After ~3 minutes without input the game leaves the level and plays `goty_level_being_created.bik` at 30 fps, picture correct. `scripts/fps_level.py` now stops counting there; it would have made the run above 25.0 fps.
+Not checked: sound, the controls inside a level, levels after the first.
