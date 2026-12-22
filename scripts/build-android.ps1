@@ -60,7 +60,7 @@ Invoke-Logged 'run\game-android-config.log' (@($Cmake, '-S', 'game', '-B', 'game
       '-Dglslang_DIR=C:/lbp/tools/glslang-android/lib/cmake/glslang',
       # The NDK toolchain finds packages only under CMAKE_FIND_ROOT_PATH; glslang's config finds SPIRV-Tools itself.
       '-DCMAKE_FIND_ROOT_PATH=C:/lbp/tools/glslang-android;C:/lbp/tools/sdl2-android',
-      "-DCMAKE_C_FLAGS=$Flags", "-DCMAKE_CXX_FLAGS=$Flags",
+      "-DCMAKE_C_FLAGS=$Flags -DSPU_FLOAT_RZ_ONLY", "-DCMAKE_CXX_FLAGS=$Flags",
       '-DCMAKE_CXX_FLAGS_RELEASE=-O1 -DNDEBUG', '-DCMAKE_C_FLAGS_RELEASE=-O2 -DNDEBUG',
       '-DCMAKE_SHARED_LINKER_FLAGS=-Wl,-Bsymbolic -Wl,-z,max-page-size=16384'))
 Select-String -Path 'run\game-android-config.log' -Pattern 'Lifted SPU|glslang|Vulkan|SDL2|fiber' | ForEach-Object { $_.Line }

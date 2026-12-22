@@ -555,3 +555,14 @@ On by default on Android now. ps3recomp's `test_spu_float_exact.c`, run on the T
 The final build, no switches set, ran 193 s in the first level: 24.0 fps (4634 frames), median frame 41.9 ms, worst 0.4 s; 25.0 fps in the first 30 s, ~23.6 after two minutes (the slow drop is unexplained). The picture was compared at 73 s: on against off 46.4 dB, two runs of off 41.6 dB.
 After ~3 minutes without input the game leaves the level and plays `goty_level_being_created.bik` at 30 fps, picture correct. `scripts/fps_level.py` now stops counting there; it would have made the run above 25.0 fps.
 Not checked: sound, the controls inside a level, levels after the first.
+
+### Only the native SPU float path is compiled in (2026-12-22) - Thor 24.5 -> ~25.2 fps
+
+With the depth fix and native floats in, a new trace showed the GPU wait down from ~40 to under 2 ms a frame. The five SPU lanes are now the limit: busy for ~35 ms of a 41 ms frame, 106 ms of SPU work a frame.
+Every SPU float operation still carried both paths and read FPCR to choose. The Android build now defines `SPU_FLOAT_RZ_ONLY` (C sources only): the choice is constant, and `spu_float_mode_enter` always sets the mode, so the two cannot disagree. `SPU_FLOAT_RZ=0` has no effect in that build. A function of the hottest job went from 19139 to 9346 lines of disassembly, the APK from 211 to 207 MB.
+Thor, alternating builds, ~73 s in the level: 25.4 and 25.2 fps, against 24.5 for the build before. Picture correct.
+
+Next: ~25% less SPU time a frame is needed for 30 fps.
+- Check which cores the SPU threads run on. The Thor has 3 slow cores (capacity 280, against 855 and 1024 for the 5 fast ones) and nothing pins the threads, so a lane may sit on a slow core. Not measured yet: the first attempt failed.
+- Then the hottest job, `jobmod_a091e6316980_eC798` (about half of SPU time in the profile taken before these fixes).
+- Still unchecked: sound, controls in a level, later levels, Windows with these changes.
