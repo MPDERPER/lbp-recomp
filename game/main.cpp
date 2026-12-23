@@ -41,6 +41,7 @@
 #include "port_extension.h"   /* optional build extensions (PORT_EXTENSIONS) */
 
 #include <atomic>
+#include <limits.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -202,8 +203,32 @@ static void present_guest_frame(void)
     InterlockedIncrement(&g_frames_presented);
 }
 
+#ifdef __ANDROID__
+/* In some runs Android starts this thread on a slow core and leaves it there: 25 -> 19 fps on the Thor. */
+static void keep_off_slow_cores(void)
+{
+    int cap[64], n = 0, slow = INT_MAX;
+    for (char path[64]; n < 64; n++) {
+        snprintf(path, sizeof path, "/sys/devices/system/cpu/cpu%d/cpu_capacity", n);
+        FILE* f = fopen(path, "r");
+        if (!f) break;
+        const int ok = fscanf(f, "%d", &cap[n]);
+        fclose(f);
+        if (ok != 1) break;
+        if (cap[n] < slow) slow = cap[n];
+    }
+    DWORD_PTR fast = 0;
+    for (int i = 0; i < n; i++) if (cap[i] > slow) fast |= (DWORD_PTR)1 << i;
+    if (fast) SetThreadAffinityMask(GetCurrentThread(), fast);   /* 0: all cores alike, or unreadable */
+    printf("[android] RSX thread cores: 0x%llX\n", (unsigned long long)fast);
+}
+#endif
+
 static DWORD WINAPI frame_clock(LPVOID)
 {
+#ifdef __ANDROID__
+    keep_off_slow_cores();
+#endif
     const char* title = getenv("PS3_TITLE");
     if (!title || !*title) title = "ps3recomp";
 

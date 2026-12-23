@@ -557,7 +557,7 @@ index e79dcd8a..7d40c459 100644
      static const u8 lanes_depth[4] = {0, 0, 0, 0};
      /* Y16_X16_FLOAT (0x9F): Y is the high half of the big-endian word, X the
 diff --git a/libs/video/rsx_vulkan_backend.c b/libs/video/rsx_vulkan_backend.c
-index 6f325854..85bb5f12 100644
+index 6f325854..a2792f27 100644
 --- a/libs/video/rsx_vulkan_backend.c
 +++ b/libs/video/rsx_vulkan_backend.c
 @@ -63,6 +63,9 @@
@@ -662,7 +662,100 @@ index 6f325854..85bb5f12 100644
          .presentMode = VK_PRESENT_MODE_FIFO_KHR,   /* the one mode every driver has */
          .clipped = VK_TRUE, .oldSwapchain = old,
      };
-@@ -2690,7 +2718,8 @@ static void vk_eng_release(void* user, u32 handle)
+@@ -2103,11 +2131,42 @@ static void vk_swapchain_lost(void)
+ {
+     if (vk_window_hidden()) { s_vk_resized = 1; return; }   /* recreated once it is shown again */
+     vk_device_idle();
+-    const int r = vk_create_swapchain();
++    int r = s_vk.surface ? vk_create_swapchain() : -1;
++#ifdef __ANDROID__
++    /* Android destroys the window when the game leaves the screen, and its surface is lost for good.
++     * Make one for the new window, and keep trying: it may not be there yet. */
++    if (r < 0) {
++        if (s_vk.swapchain) pvkDestroySwapchainKHR(s_vk.device, s_vk.swapchain, NULL);
++        s_vk.swapchain = VK_NULL_HANDLE;
++        if (s_vk.surface) pvkDestroySurfaceKHR(s_vk.instance, s_vk.surface, NULL);
++        s_vk.surface = VK_NULL_HANDLE;
++        r = vk_create_window_surface() == 0 && vk_create_swapchain() == 0 ? 0 : 1;
++    }
++#endif
+     s_vk_resized = r > 0;     /* the surface is 0x0 before SDL reports the window minimized */
+     if (r < 0) vk_window_drop("the swapchain could not be recreated");
+ }
+ 
++/* Whether a present's result asks for a new swapchain. Android answers SUBOPTIMAL to every present on a panel mounted
++ * sideways (preTransform is IDENTITY, see vk_create_swapchain), and a new swapchain gets the same answer: it was remade
++ * every frame, after a device idle. A change of size still comes as OUT_OF_DATE or an SDL event. */
++static int vk_present_stale(VkResult r)
++{
++#ifdef __ANDROID__
++    return r == VK_ERROR_OUT_OF_DATE_KHR;
++#else
++    return r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR;
++#endif
++}
++
++/* Whether a frame can go to the window now. A lost swapchain is remade first. */
++static int vk_window_ready(void)
++{
++    if (!s_vk.windowed || vk_window_hidden()) return 0;
++    if (s_vk_resized) vk_swapchain_lost();
++    return s_vk.windowed && s_vk.swapchain && !s_vk_resized;
++}
++
+ /* Where the frame goes in the swapchain image: the largest rectangle of the frame's aspect ratio, centred. The rest
+  * of the image is black (letterbox or pillarbox). */
+ typedef struct { u32 x, y, w, h; } vk_rect;
+@@ -2169,12 +2228,7 @@ static void vk_record_window_blit(VkCommandBuffer cb, u32 idx)
+ /* Blit the offscreen target into the next swapchain image and present it. */
+ static void vk_present_window(void)
+ {
+-    if (!s_vk.windowed || !s_vk.swapchain) return;
+-    if (vk_window_hidden()) return;
+-    if (s_vk_resized) {
+-        vk_swapchain_lost();
+-        if (!s_vk.windowed || s_vk_resized) return;
+-    }
++    if (!vk_window_ready()) return;
+ 
+     u32 idx = 0;
+     VkResult r = pvkAcquireNextImageKHR(s_vk.device, s_vk.swapchain, UINT64_MAX,
+@@ -2216,8 +2270,8 @@ static void vk_present_window(void)
+     r = vk_queue_present(&pi);
+     if (s_vk.fps_on && (r == VK_SUCCESS || r == VK_SUBOPTIMAL_KHR))
+         metal_frame_rate_presented(&s_vk.fps, vk_now_seconds());
+-    if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR) vk_swapchain_lost();
+-    else if (r != VK_SUCCESS) VK_LOG("vkQueuePresentKHR failed (VkResult %d)\n", (int)r);
++    if (vk_present_stale(r)) vk_swapchain_lost();
++    else if (r != VK_SUCCESS && r != VK_SUBOPTIMAL_KHR) VK_LOG("vkQueuePresentKHR failed (VkResult %d)\n", (int)r);
+ }
+ 
+ static double vk_now_seconds(void)
+@@ -2348,11 +2402,7 @@ static void vk_present_direct_end(VkCommandBuffer cb)
+ {
+     const u32 slot = s_vk.present_slot;
+     u32 idx = 0;
+-    int window = s_vk.windowed && s_vk.swapchain && !vk_window_hidden();
+-    if (window && s_vk_resized) {
+-        vk_swapchain_lost();
+-        window = s_vk.windowed && s_vk.swapchain && !s_vk_resized;
+-    }
++    int window = vk_window_ready();
+     VkSemaphore acquire = VK_NULL_HANDLE;
+     if (window) {
+         if (!s_vk.present_acquire[slot]) {
+@@ -2399,8 +2449,8 @@ static void vk_present_direct_end(VkCommandBuffer cb)
+             .swapchainCount = 1, .pSwapchains = &s_vk.swapchain, .pImageIndices = &idx,
+         };
+         VkResult r = vk_queue_present(&pi);
+-        if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR) vk_swapchain_lost();
+-        else if (r != VK_SUCCESS) VK_LOG("vkQueuePresentKHR failed (VkResult %d)\n", (int)r);
++        if (vk_present_stale(r)) vk_swapchain_lost();
++        else if (r != VK_SUCCESS && r != VK_SUBOPTIMAL_KHR) VK_LOG("vkQueuePresentKHR failed (VkResult %d)\n", (int)r);
+     }
+ }
+ 
+@@ -2690,7 +2740,8 @@ static void vk_eng_release(void* user, u32 handle)
      if (s_eobj[handle].kind == VK_ENG_COLOR)
          for (u32 i = 1; i < VK_ENG_MAX_OBJ; i++)
              if (s_eobj[i].kind == VK_ENG_VIEW && s_eobj[i].surface == handle) {
@@ -672,7 +765,7 @@ index 6f325854..85bb5f12 100644
                  memset(&s_eobj[i], 0, sizeof s_eobj[i]);
              }
      if (s_eobj[handle].kind == VK_ENG_DEPTH && s_eobj[handle].surface) {
-@@ -2748,6 +2777,7 @@ static void vk_eng_depth_target_release(void* user, u32 handle)
+@@ -2748,6 +2799,7 @@ static void vk_eng_depth_target_release(void* user, u32 handle)
  }
  
  static void vk_eng_snapshot_pool_drain(void);
@@ -680,7 +773,7 @@ index 6f325854..85bb5f12 100644
  
  static void vk_eng_shutdown(void* user)
  {
-@@ -2755,6 +2785,7 @@ static void vk_eng_shutdown(void* user)
+@@ -2755,6 +2807,7 @@ static void vk_eng_shutdown(void* user)
      vk_eng2_shutdown(user);
      for (u32 i = 1; i < VK_ENG_MAX_OBJ; i++) vk_eng_release(user, i);
      vk_eng_snapshot_pool_drain();
@@ -688,7 +781,7 @@ index 6f325854..85bb5f12 100644
      vk_eb_release();
      vk_destroy_buffer(&s_rb_stage);
      vk_destroy_buffer(&s_up_stage);
-@@ -2762,8 +2793,9 @@ static void vk_eng_shutdown(void* user)
+@@ -2762,8 +2815,9 @@ static void vk_eng_shutdown(void* user)
  
  static void vk_eng_submit_and_wait(void* user, u32 reason)
  {
@@ -700,7 +793,31 @@ index 6f325854..85bb5f12 100644
  }
  
  static u32 vk_eng_color_target_create(void* user, rsx_be_format fmt, u32 w, u32 h,
-@@ -3190,13 +3222,13 @@ static void vk_eng_present(void* user, u32 surface)
+@@ -3050,11 +3104,7 @@ static int vk_pt_show(void* user, uint32_t slot, rsx_present_show_timing* timing
+         s_vpt.show_busy[k] = 0;
+     }
+     u32 idx = 0;
+-    int window = s_vk.windowed && s_vk.swapchain && !vk_window_hidden();
+-    if (window && s_vk_resized) {
+-        vk_swapchain_lost();
+-        window = s_vk.windowed && s_vk.swapchain && !s_vk_resized;
+-    }
++    int window = vk_window_ready();
+     if (window) {
+         VkResult r;
+         for (;;) {
+@@ -3115,8 +3165,8 @@ static int vk_pt_show(void* user, uint32_t slot, rsx_present_show_timing* timing
+             .swapchainCount = 1, .pSwapchains = &s_vk.swapchain, .pImageIndices = &idx,
+         };
+         const VkResult r = vk_queue_present(&pi);
+-        if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR) vk_swapchain_lost();
+-        else if (r != VK_SUCCESS) VK_LOG("present thread: vkQueuePresentKHR failed (VkResult %d)\n", (int)r);
++        if (vk_present_stale(r)) vk_swapchain_lost();
++        else if (r != VK_SUCCESS && r != VK_SUBOPTIMAL_KHR) VK_LOG("present thread: vkQueuePresentKHR failed (VkResult %d)\n", (int)r);
+     }
+     timing->blit_ns = rsx_present_thread_now() - t1;
+     return 1;
+@@ -3190,13 +3240,13 @@ static void vk_eng_present(void* user, u32 surface)
      (void)user;
      if (!s_vk.device) return;
      if (s_vpt.pt) {   /* present thread: stage the surface and return (above) */
@@ -716,7 +833,7 @@ index 6f325854..85bb5f12 100644
      vk_eng_obj* o = vk_eng_get(surface, VK_ENG_COLOR);
      pthread_mutex_lock(&s_vk.present_mu);
      VkCommandBuffer cb = vk_present_record_begin();
-@@ -3393,31 +3425,43 @@ static void vk_eng_snapshot_pool_drain(void)
+@@ -3393,31 +3443,43 @@ static void vk_eng_snapshot_pool_drain(void)
      vk_destroy_buffer(&s_snap_st);
  }
  
@@ -771,7 +888,7 @@ index 6f325854..85bb5f12 100644
      if (vk_begin()) { vk_eng_release(user, hd); return 0; }
      vk_barrier_image(o->im.img, VK_IMAGE_ASPECT_COLOR_BIT,
                       reused ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_UNDEFINED);
-@@ -3523,6 +3567,154 @@ static u32 vk_eng_depth_snapshot(void* user, u32 depth, u32 w, u32 h)
+@@ -3523,6 +3585,154 @@ static u32 vk_eng_depth_snapshot(void* user, u32 depth, u32 w, u32 h)
      }
      return rc ? 0 : snap;
  }
@@ -926,7 +1043,7 @@ index 6f325854..85bb5f12 100644
  /* The depth aspect of a D32_SFLOAT target copies out as 32-bit floats, which
   * is what the engine asks for; other depth formats report failure. */
  static int vk_eng_depth_readback(void* user, u32 depth, u32 x, u32 y, u32 w, u32 h,
-@@ -3634,7 +3826,7 @@ static u32 s_esamp_count;
+@@ -3634,7 +3844,7 @@ static u32 s_esamp_count;
  
  static void vk_eng_drop_framebuffers(void)
  {
@@ -935,7 +1052,7 @@ index 6f325854..85bb5f12 100644
      for (u32 i = 0; i < s_e2.fb_count; i++)
          if (s_e2.fb[i].fb) pvkDestroyFramebuffer(s_vk.device, s_e2.fb[i].fb, NULL);
      s_e2.fb_count = 0;
-@@ -3851,7 +4043,7 @@ static u32 vk_eng_pipeline_create(void* user, const char* vs_hlsl, const char* p
+@@ -3851,7 +4061,7 @@ static u32 vk_eng_pipeline_create(void* user, const char* vs_hlsl, const char* p
  static void vk_eng_pipeline_release(void* user, u32 pipeline)
  {
      (void)user;
@@ -944,7 +1061,7 @@ index 6f325854..85bb5f12 100644
      if (!pipeline || pipeline > VK_ENG_MAX_PIPE || !s_epipe[pipeline - 1].used) return;
      vk_eng_pipe* P = &s_epipe[pipeline - 1];
      for (u32 t = 0; t < VK_ENG_TOPOLOGIES; t++)
-@@ -4326,7 +4518,7 @@ static int vk_eb_on(void)
+@@ -4326,7 +4536,7 @@ static int vk_eb_on(void)
   * decides again. Also frees what a failed vk_eb_on had already created. */
  static void vk_eb_release(void)
  {
@@ -953,7 +1070,7 @@ index 6f325854..85bb5f12 100644
      vk_destroy_buffer(&s_eb.vb);
      vk_destroy_buffer(&s_eb.ib);
      vk_destroy_buffer(&s_eb.ub);
-@@ -4353,6 +4545,7 @@ static int vk_eb_upload(VkImage img, VkBufferImageCopy* region, const void* src,
+@@ -4353,6 +4563,7 @@ static int vk_eb_upload(VkImage img, VkBufferImageCopy* region, const void* src,
      if (!vk_eb_active()) return -2;
      const VkDeviceSize bytes = (VkDeviceSize)tight * rows;
      if (!bytes || bytes > VK_EB_SB_BYTES) return -2;
@@ -961,7 +1078,7 @@ index 6f325854..85bb5f12 100644
      VkDeviceSize off = vk_eb_take(&s_eb.sb_head, VK_EB_SB_BYTES, bytes, 16u);
      if (off == (VkDeviceSize)-1) {
          vk_eng_flush();
-@@ -4370,17 +4563,43 @@ static int vk_eb_upload(VkImage img, VkBufferImageCopy* region, const void* src,
+@@ -4370,17 +4581,43 @@ static int vk_eb_upload(VkImage img, VkBufferImageCopy* region, const void* src,
      return 0;
  }
  
@@ -1009,7 +1126,7 @@ index 6f325854..85bb5f12 100644
  static VkDeviceSize vk_eb_take(VkDeviceSize* head, VkDeviceSize cap, VkDeviceSize bytes, VkDeviceSize align)
  {
      const VkDeviceSize at = (*head + align - 1u) / align * align;
-@@ -4495,6 +4714,7 @@ static void vk_eng_draw(void* user, rsx_topology topology, const void* vertices,
+@@ -4495,6 +4732,7 @@ static void vk_eng_draw(void* user, rsx_topology topology, const void* vertices,
       * flush a batch: before any slice, and before either path records. */
      if (P->cube_mask && !vk_eng_dummy_cube_view()) return;
      if (!vk_eng_dummy_2d_view()) return;
@@ -1017,7 +1134,7 @@ index 6f325854..85bb5f12 100644
      if (batched) {
          /* Slices of the rings and a set from the pool; a full one flushes the
           * batch (which empties them all) and the draw takes its slices again. */
-@@ -4534,7 +4754,7 @@ static void vk_eng_draw(void* user, rsx_topology topology, const void* vertices,
+@@ -4534,7 +4772,7 @@ static void vk_eng_draw(void* user, rsx_topology topology, const void* vertices,
           * or blends over: order it after all of them. */
          vk_cmd_after_everything(s_vk.cmd);
      } else {
@@ -1026,7 +1143,7 @@ index 6f325854..85bb5f12 100644
          if (vk_ensure_vertex_buffer(vbytes)) return;
          memcpy(s_vk.vertices.ptr, vertices, (size_t)vbytes);
          if (ibytes) {
-@@ -4553,11 +4773,6 @@ static void vk_eng_draw(void* user, rsx_topology topology, const void* vertices,
+@@ -4553,11 +4791,6 @@ static void vk_eng_draw(void* user, rsx_topology topology, const void* vertices,
       * on); this orders memory for the surfaces this draw touches. */
      for (u32 i = 0; i < n; i++)
          vk_barrier_image(s_eobj[s_eng_bound.rt[i]].im.img, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_GENERAL);
@@ -1038,7 +1155,7 @@ index 6f325854..85bb5f12 100644
      VkViewport vp = { 0.0f, 0.0f, (float)w, (float)h, 0.0f, 1.0f };
      if (s_e2.have_vp && s_e2.vp[2] > 0.0f && s_e2.vp[3] > 0.0f) {
          vp.x = s_e2.vp[0]; vp.y = s_e2.vp[1]; vp.width = s_e2.vp[2]; vp.height = s_e2.vp[3];
-@@ -4571,6 +4786,15 @@ static void vk_eng_draw(void* user, rsx_topology topology, const void* vertices,
+@@ -4571,6 +4804,15 @@ static void vk_eng_draw(void* user, rsx_topology topology, const void* vertices,
          sc.offset.x = (int32_t)x0; sc.offset.y = (int32_t)y0;
          sc.extent.width = x1 > x0 ? x1 - x0 : 0; sc.extent.height = y1 > y0 ? y1 - y0 : 0;
      }
@@ -1054,7 +1171,7 @@ index 6f325854..85bb5f12 100644
      pvkCmdSetViewport(s_vk.cmd, 0, 1, &vp);
      pvkCmdSetScissor(s_vk.cmd, 0, 1, &sc);
      pvkCmdSetStencilReference(s_vk.cmd, VK_STENCIL_FACE_FRONT_AND_BACK, s_e2.stencil_ref & 0xFFu);
-@@ -4609,6 +4833,7 @@ static const rsx_draw_backend s_vk_engine_backend = {
+@@ -4609,6 +4851,7 @@ static const rsx_draw_backend s_vk_engine_backend = {
      .depth_target_release = vk_eng_depth_target_release,
      .depth_snapshot       = vk_eng_depth_snapshot,
      .color_snapshot       = vk_eng_color_snapshot,

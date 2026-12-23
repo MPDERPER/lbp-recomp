@@ -566,3 +566,24 @@ Next: ~25% less SPU time a frame is needed for 30 fps.
 - Check which cores the SPU threads run on. The Thor has 3 slow cores (capacity 280, against 855 and 1024 for the 5 fast ones) and nothing pins the threads, so a lane may sit on a slow core. Not measured yet: the first attempt failed.
 - Then the hottest job, `jobmod_a091e6316980_eC798` (about half of SPU time in the profile taken before these fixes).
 - Still unchecked: sound, controls in a level, later levels, Windows with these changes.
+
+### Some starts ran at 19 fps, others at 25: the RSX thread on a slow core (2026-12-23) - fixed
+
+The same build gave 25.2 fps yesterday and 19.2 and 18.4 today. Each run is flat from start to finish: ~26 or ~19, nothing between (2 of 7 starts today were slow). Sampling each thread's core during a slow run: the RSX thread was on the slow cores (0-2, capacity 280) 80% of the time, the SPU lanes almost never, and the fastest core was nearly idle. Moving threads live with `taskset`, all within one run:
+
+| placement (one run, ~15 s each) | fps | RSX thread busy |
+|---|---|---|
+| RSX and audio threads on slow cores | 20.4, 19.4 | 50-54% |
+| only the RSX thread kept to fast cores | 25.0 | 22% |
+| RSX and main thread kept to fast cores | 24.2 | 23% |
+| RSX, main, SPU and audio threads kept to fast cores | 23.3 | 22% |
+
+In another run, one SPU lane pinned to each fast core gave 21.8, against 25.8 for that run's default (a fast start). So only the RSX thread is touched: `keep_off_slow_cores()` in `game/main.cpp` leaves out the cores with the lowest `cpu_capacity`, and does nothing on a device whose cores are all alike. The kernel (5.15) keeps the setting when the game goes to the background and back.
+After it: 5 fresh starts gave 24.9-25.6, and none of the 5 runs since was slow either. The A/B runs of 2026-12-22 were all fast starts, so their comparisons hold.
+
+### The game came back black after leaving it (2026-12-23) - fixed
+
+Android destroys the window when the game leaves the screen. The next swapchain failed with `VK_ERROR_SURFACE_LOST_KHR` and the backend dropped its window for good: the game ran on at 25 fps and showed nothing. `vk_swapchain_lost` now makes a surface for the new window and keeps trying until it exists.
+Checked on the Thor: Home and back, twice in one run and once in each of two more: picture back, ~25 fps at once, and the game pauses while away.
+Also fixed there: the swapchain was remade every frame (4199 times in 150 s), after a device idle, because Android answers `VK_SUBOPTIMAL_KHR` to every present on the Thor's sideways panel. It is made 2 times now. No fps gain (25.3 against 25.4).
+Not checked: Windows (PC in use; only the shared window check moved into one function there), the Vulkan validation layer, turning the device's screen off, other devices.
