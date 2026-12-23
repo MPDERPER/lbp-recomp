@@ -161,6 +161,153 @@ index 00000000..d4437f84
 +    const u64 args[8] = {CELL_SEARCH_EVENT_INITIALIZE_RESULT, CELL_OK, 0, userData, 0, 0, 0, 0};
 +    return cellSysutilQueueGuestCallbackArgs(func, args);
 +}
+diff --git a/libs/spurs/cellSpurs.c b/libs/spurs/cellSpurs.c
+index 1d3c7272..2bc7316b 100644
+--- a/libs/spurs/cellSpurs.c
++++ b/libs/spurs/cellSpurs.c
+@@ -2135,6 +2135,62 @@ static void spurs_wake_all(struct SpursInst* si)
+     for (u32 sn = 0; sn < si->nspus && sn < 6u; sn++) WakeAllConditionVariable(&si->slots[sn].wake);
+ }
+ 
++/* Give a free slot the next runnable workload; 1 if it got one. requested_only skips the idle probes.
++ * si->lock and s_workload_registry_lock held. */
++static int spurs_fill_slot(struct SpursInst* si, struct SpursPmSlot* slot, int requested_only)
++{
++    const u32 ea = si->ea, sn = slot->spu_num;
++    const u32 enabled = vm_read32(ea + SPURS_WKL_ENABLED);
++    const u32 nwid = si->is2 ? SPURS_MAX_WID : 16u;
++    for (u32 checked = 0; checked < nwid; checked++) {
++        u32 wid = si->cursor % nwid;
++        si->cursor = (wid + 1) % nwid;
++        if (!(enabled & (0x80000000u >> wid)) ||
++            vm_read8(ea + wkl_state_off(wid)) != 2 ||
++            !s_workloads[wid].in_use || s_workloads[wid].spurs_ea != ea)
++            continue;
++        if (!vm_read8(ea + wkl_info_off(wid) + 0x18 + sn))
++            continue; /* priority zero makes this physical lane ineligible */
++        u32 maxcont = wkl_count_get(ea, SPURS_WKL_MAXCONT, wid, si->is2);
++        if (!maxcont || si->active[wid] >= maxcont) continue;
++        WklPm* pm = spurs_resolve_pm(wid);
++        if (!pm) continue;
++        u32 signal = vm_read16(ea + wkl_signal_off(wid));
++        u32 ready = vm_read8(ea + wkl_ready_off(wid));
++        /* The workload flag: the PPU stores 0 into it to make the
++         * receiver workload ready (cellSpursGetWorkloadFlag). */
++        int flagged = vm_read8(ea + SPURS_WKL_FLAG_RECV) == wid &&
++                      vm_read32(ea + SPURS_WKL_FLAG_WORD) == 0;
++        const int real = spurs_real_admission();
++        int kicked = (real ? ready > si->active[wid] : ready != 0) ||
++                     (signal & wkl_signal_bit(wid)) || flagged;
++        if (kicked) si->idle[wid] = 0;
++        if (!kicked && (requested_only || real || (si->pass_no & ((1u << si->idle[wid]) - 1))))
++            continue;
++        spu_lockline_lock();
++        ready = vm_read8(ea + wkl_ready_off(wid));
++        signal = vm_read16(ea + wkl_signal_off(wid));
++        if (ready && !real) vm_base[ea + wkl_ready_off(wid)] = (u8)(ready - 1);
++        if (signal & wkl_signal_bit(wid))
++            ef_w16(ea + wkl_signal_off(wid), (u16)(signal & ~wkl_signal_bit(wid)));
++        if (vm_read8(ea + SPURS_WKL_FLAG_RECV) == wid)
++            ef_w32(ea + SPURS_WKL_FLAG_WORD, 0xFFFFFFFFu);
++        ef_line_end(ea);
++        slot->fn = pm->fn; slot->image_id = pm->image_id;
++        slot->pm = vm_base + (u32)(uintptr_t)s_workloads[wid].pm;
++        slot->pm_size = s_workloads[wid].sizePm;
++        slot->data = vm_read64(ea + wkl_info_off(wid) + 8);
++        slot->wid = wid; slot->ea = ea;
++        si->active[wid]++;
++        spu_lockline_lock();
++        wkl_count_set(ea, SPURS_WKL_CURCONT, wid, si->is2, si->active[wid]);
++        ef_line_end(ea);
++        slot->busy = 1;
++        return 1;
++    }
++    return 0;
++}
++
+ static DWORD WINAPI spurs_pm_worker(LPVOID p)
+ {
+     struct SpursPmSlot* slot = (struct SpursPmSlot*)p;
+@@ -2168,6 +2224,13 @@ static DWORD WINAPI spurs_pm_worker(LPVOID p)
+         if (polls) si->idle[wid] = 0;
+         else if (si->idle[wid] < spurs_idle_max()) si->idle[wid]++;
+         slot->busy = 0;
++        /* Take the next requested workload here: a round trip through the coordinator is two thread
++         * wakes. Not with idle probes on: they need the freed lane, or steady requests starve them. */
++        if (!si->stopping && spurs_real_admission()) {
++            AcquireSRWLockExclusive(&s_workload_registry_lock);
++            spurs_fill_slot(si, slot, 1);
++            ReleaseSRWLockExclusive(&s_workload_registry_lock);
++        }
+         WakeAllConditionVariable(&si->wake);   /* the coordinator: contention changed */
+     }
+     ReleaseSRWLockExclusive(&si->lock);
+@@ -2201,62 +2264,14 @@ static DWORD WINAPI spurs_kernel_thread(LPVOID p)
+         if (!kick_pass) kick_run = 0;
+         if (si->stopping) break;
+         if (disabled) continue;
+-        u32 ea = si->ea;
+         AcquireSRWLockExclusive(&s_workload_registry_lock);
+         if (!kick_pass) si->pass_no++;
+-        u32 enabled = vm_read32(ea + SPURS_WKL_ENABLED);
+         for (u32 sn = 0; sn < si->nspus; sn++) {
+             struct SpursPmSlot* slot = &si->slots[sn];
+             if (slot->busy) continue;
+-            const u32 nwid = si->is2 ? SPURS_MAX_WID : 16u;
+-            for (u32 checked = 0; checked < nwid; checked++) {
+-                u32 wid = si->cursor % nwid;
+-                si->cursor = (wid + 1) % nwid;
+-                if (!(enabled & (0x80000000u >> wid)) ||
+-                    vm_read8(ea + wkl_state_off(wid)) != 2 ||
+-                    !s_workloads[wid].in_use || s_workloads[wid].spurs_ea != ea)
+-                    continue;
+-                if (!vm_read8(ea + wkl_info_off(wid) + 0x18 + sn))
+-                    continue; /* priority zero makes this physical lane ineligible */
+-                u32 maxcont = wkl_count_get(ea, SPURS_WKL_MAXCONT, wid, si->is2);
+-                if (!maxcont || si->active[wid] >= maxcont) continue;
+-                WklPm* pm = spurs_resolve_pm(wid);
+-                if (!pm) continue;
+-                u32 signal = vm_read16(ea + wkl_signal_off(wid));
+-                u32 ready = vm_read8(ea + wkl_ready_off(wid));
+-                /* The workload flag: the PPU stores 0 into it to make the
+-                 * receiver workload ready (cellSpursGetWorkloadFlag). */
+-                int flagged = vm_read8(ea + SPURS_WKL_FLAG_RECV) == wid &&
+-                              vm_read32(ea + SPURS_WKL_FLAG_WORD) == 0;
+-                const int real = spurs_real_admission();
+-                int kicked = (real ? ready > si->active[wid] : ready != 0) ||
+-                             (signal & wkl_signal_bit(wid)) || flagged;
+-                if (kicked) si->idle[wid] = 0;
+-                if (!kicked && (kick_pass || real || (si->pass_no & ((1u << si->idle[wid]) - 1))))
+-                    continue;
+-                spu_lockline_lock();
+-                ready = vm_read8(ea + wkl_ready_off(wid));
+-                signal = vm_read16(ea + wkl_signal_off(wid));
+-                if (ready && !real) vm_base[ea + wkl_ready_off(wid)] = (u8)(ready - 1);
+-                if (signal & wkl_signal_bit(wid))
+-                    ef_w16(ea + wkl_signal_off(wid), (u16)(signal & ~wkl_signal_bit(wid)));
+-                if (vm_read8(ea + SPURS_WKL_FLAG_RECV) == wid)
+-                    ef_w32(ea + SPURS_WKL_FLAG_WORD, 0xFFFFFFFFu);
+-                ef_line_end(ea);
+-                slot->fn = pm->fn; slot->image_id = pm->image_id;
+-                slot->pm = vm_base + (u32)(uintptr_t)s_workloads[wid].pm;
+-                slot->pm_size = s_workloads[wid].sizePm;
+-                slot->data = vm_read64(ea + wkl_info_off(wid) + 8);
+-                slot->wid = wid; slot->ea = ea;
+-                si->active[wid]++;
+-                spu_lockline_lock();
+-                wkl_count_set(ea, SPURS_WKL_CURCONT, wid, si->is2, si->active[wid]);
+-                ef_line_end(ea);
+-                slot->busy = 1;
+-                if (s_spurs_worker_wake > 0) WakeConditionVariable(&slot->wake);
+-                else                         WakeAllConditionVariable(&si->wake);
+-                break;
+-            }
++            if (!spurs_fill_slot(si, slot, kick_pass)) continue;
++            if (s_spurs_worker_wake > 0) WakeConditionVariable(&slot->wake);
++            else                         WakeAllConditionVariable(&si->wake);
+         }
+         ReleaseSRWLockExclusive(&s_workload_registry_lock);
+     }
 diff --git a/libs/system/cellGame.c b/libs/system/cellGame.c
 index 538c61df..05c8caf4 100644
 --- a/libs/system/cellGame.c
@@ -1722,11 +1869,96 @@ index 623f285b..cf94511a 100644
          __atomic_store_n(&s_on, on, __ATOMIC_RELAXED);
      }
      if (!on) return ~0ull;
+diff --git a/runtime/spu/spu_context.h b/runtime/spu/spu_context.h
+index 859aa6bd..e4655f2e 100644
+--- a/runtime/spu/spu_context.h
++++ b/runtime/spu/spu_context.h
+@@ -655,10 +655,17 @@ static SPU_NOINLINE_COLD void spu_ls_read_diag(const spu_context* ctx, uint32_t
+     g_spu_ls_rdiag = g_spu_ls_probe || spu_ls_wws_probe_on() || g_spu_ls_watch_n != 0;
+ }
+ 
++/* SPU_LS_NO_DIAG (build-wide): no local-store diagnostics, so no gate to test on every access. */
++#ifdef SPU_LS_NO_DIAG
++#define SPU_LS_DIAG(gate) 0
++#else
++#define SPU_LS_DIAG(gate) __builtin_expect((gate) != 0, 0)
++#endif
++
+ static inline u128 spu_ls_read128(const spu_context* ctx, uint32_t lsa)
+ {
+     u128 v;
+-    if (__builtin_expect(g_spu_ls_rdiag != 0, 0))
++    if (SPU_LS_DIAG(g_spu_ls_rdiag))
+         spu_ls_read_diag(ctx, lsa);
+     lsa &= SPU_LS_MASK & ~0xFu;
+     const uint8_t* p = &ctx->ls[lsa];
+@@ -779,7 +786,7 @@ static inline void spu_ls_write128(spu_context* ctx, uint32_t lsa, u128 val)
+         p[i*4 + 3] = (uint8_t)w;
+     }
+ #endif
+-    if (__builtin_expect(g_spu_ls_wdiag != 0, 0))
++    if (SPU_LS_DIAG(g_spu_ls_wdiag))
+         spu_ls_write_diag(ctx, lsa, val);
+ }
+ 
 diff --git a/runtime/spu/spu_helpers.h b/runtime/spu/spu_helpers.h
-index 34c6c75d..453a5a4d 100644
+index 34c6c75d..42f3d0d4 100644
 --- a/runtime/spu/spu_helpers.h
 +++ b/runtime/spu/spu_helpers.h
-@@ -949,7 +949,11 @@ SPU__NV_INLINE u128 spu__nv_fa(u128 a, u128 b, uint32_t negb) {
+@@ -62,15 +62,14 @@ static inline void spu_arch_fence(void) { __atomic_thread_fence(__ATOMIC_SEQ_CST
+  * (tests/test_spu_int_neon.c compares them). */
+ static inline uint32x4_t spu__ld(u128 a) { return vld1q_u32(a._u32); }
+ static inline u128 spu__st(uint32x4_t v) { u128 r; vst1q_u32(r._u32, v); return r; }
+-/* Byte permute in SPU byte order: result SPU byte i = a's SPU byte I[i], or 0
+- * when I[i] >= 16. SPU byte P is host byte P^3, so the host-order table index
+- * is rev32(I) ^ 3 (out-of-range stays out of range). */
++/* Byte permute: result host byte h = a's SPU byte I[h], or 0 when I[h] >= 16. SPU byte P is
++ * host byte P^3 (out-of-range stays out of range). spu__iota is the identity: host byte h
++ * holds SPU byte h^3. */
+ static inline u128 spu__perm(u128 a, uint8x16_t I) {
+-    uint8x16_t ih = veorq_u8(vrev32q_u8(I), vdupq_n_u8(3));
+-    u128 r; vst1q_u8(r._u8, vqtbl1q_u8(vld1q_u8(a._u8), ih)); return r;
++    u128 r; vst1q_u8(r._u8, vqtbl1q_u8(vld1q_u8(a._u8), veorq_u8(I, vdupq_n_u8(3)))); return r;
+ }
+ static inline uint8x16_t spu__iota(void) {
+-    static const uint8_t k[16] = {0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15};
++    static const uint8_t k[16] = {3,2,1,0,7,6,5,4,11,10,9,8,15,14,13,12};
+     return vld1q_u8(k);
+ }
+ #endif
+@@ -483,22 +482,16 @@ static inline u128 spu_shufb(u128 a, u128 b, u128 c) {
+ }
+ #elif defined(__ARM_NEON)
+ #include <arm_neon.h>
+-/* NEON version: tbl over the 32-byte {a,b} concatenation. SPU byte P lives at
+- * host byte P^3 (each word's bytes reversed), so rev32 into SPU order,
+- * select, and rev32 back. */
++/* NEON version: tbl over the 32-byte {a,b} concatenation. SPU byte P lives at host byte P^3 in
++ * the operands, the selectors and the result alike, so only the index needs the ^3. A special
++ * selector keeps its top bit, indexes past the table and gives 0; its value comes from the high
++ * nibble: 10x -> 0x00, 110 -> 0xFF, 111 -> 0x80. */
+ static inline u128 spu_shufb(u128 a, u128 b, u128 c) {
+-    uint8x16x2_t t;
+-    t.val[0] = vrev32q_u8(vld1q_u8(a._u8));
+-    t.val[1] = vrev32q_u8(vld1q_u8(b._u8));
+-    const uint8x16_t C = vrev32q_u8(vld1q_u8(c._u8));
+-    uint8x16_t r = vqtbl2q_u8(t, vandq_u8(C, vdupq_n_u8(0x1F)));
+-    /* Special selectors: 10x -> 0x00, 110 -> 0xFF, 111 -> 0x80. */
+-    const uint8x16_t m80 = vtstq_u8(C, vdupq_n_u8(0x80));
+-    const uint8x16_t mC0 = vceqq_u8(vandq_u8(C, vdupq_n_u8(0xC0)), vdupq_n_u8(0xC0));
+-    const uint8x16_t mE0 = vceqq_u8(vandq_u8(C, vdupq_n_u8(0xE0)), vdupq_n_u8(0xE0));
+-    const uint8x16_t special = vbslq_u8(mE0, vdupq_n_u8(0x80), mC0);
+-    r = vrev32q_u8(vbslq_u8(m80, special, r));
+-    u128 out; vst1q_u8(out._u8, r); return out;
++    static const uint8_t special[16] = {0,0,0,0, 0,0,0,0, 0,0,0,0, 0xFF,0xFF,0x80,0x80};
++    const uint8x16x2_t t = {{ vld1q_u8(a._u8), vld1q_u8(b._u8) }};
++    const uint8x16_t C = vld1q_u8(c._u8);
++    const uint8x16_t r = vqtbl2q_u8(t, vandq_u8(veorq_u8(C, vdupq_n_u8(3)), vdupq_n_u8(0x9F)));
++    u128 out; vst1q_u8(out._u8, vorrq_u8(r, vqtbl1q_u8(vld1q_u8(special), vshrq_n_u8(C, 4)))); return out;
+ }
+ #endif
+ #if defined(__SSE4_1__) || defined(__ARM_NEON)
+@@ -949,7 +942,11 @@ SPU__NV_INLINE u128 spu__nv_fa(u128 a, u128 b, uint32_t negb) {
   * being a plain asm with no memory effects, is hoisted and shared by the compiler; it changes only
   * in spu_run_with_halt, outside generated code. */
  #define SPU_FPCR_RZFZ 0x01C00000ull   /* FZ (bit 24), RMode = 0b11 round toward zero (bits 22-23) */
@@ -1738,3 +1970,368 @@ index 34c6c75d..453a5a4d 100644
  SPU__NV_INLINE u128 spu__rz_fa(u128 a, u128 b, uint32_t negb) {
      const uint32x4_t x = vld1q_u32(a._u32), yb = vld1q_u32(b._u32), y = veorq_u32(yb, vdupq_n_u32(negb));
      const float32x4_t s = vaddq_f32(spu__nv_f(x), spu__nv_f(y));
+@@ -1253,6 +1250,43 @@ static inline u128 spu_fma(u128 a, u128 b, u128 c)  { return spu__fma_s(a, b, c)
+ static inline u128 spu_fms(u128 a, u128 b, u128 c)  { return spu__fms_s(a, b, c); }
+ static inline u128 spu_fnms(u128 a, u128 b, u128 c) { return spu__fnms_s(a, b, c); }
+ #endif
++/* Float runs (float_runs, tools/spu_lifter.py): a stretch of lifted code does its single-precision
++ * ops as one host op each and checks all their results once, at its end; if one is out of range the
++ * stretch is repeated with the exact ops above. In the SPU's rounding mode (SPU_FLOAT_RZ_ONLY) a
++ * host result below FLT_MAX has the SPU's bits, except that a zero may be negative. No float op
++ * here cares, so spu_run_z makes it +0 only where the value leaves them. SPU_RUN_FAST 0: the
++ * exact ops, once. */
++#if defined(__ARM_NEON) && defined(SPU_FLOAT_RZ_ONLY) && !defined(SPU_SCALAR_HELPERS)
++#define SPU_RUN_FAST 1
++#define SPU_RUN_FN SPU__NV_INLINE
++#define SPU_RUN_OK vdupq_n_u32(0xFFFFFFFFu)
++#define SPU__RUN(exact, host) (fast ? spu__run(ok, host) : exact)
++#define SPU__RUN_V(x) vld1q_f32((x)._f32)
++typedef uint32x4_t spu_run_ok;
++SPU_RUN_FN u128 spu__run(spu_run_ok* ok, float32x4_t s) {
++    *ok = vandq_u32(*ok, spu__nv_inrange(s));
++    return spu__nv_u128(spu__nv_u(s));
++}
++SPU_RUN_FN int spu_run_good(spu_run_ok ok) { return spu__nv_all4(ok); }
++SPU_RUN_FN u128 spu_run_z(int fast, u128 x) {
++    return fast ? spu__nv_u128(spu__nv_u(vaddq_f32(SPU__RUN_V(x), vdupq_n_f32(0.0f)))) : x;
++}
++#else
++#define SPU_RUN_FAST 0
++#define SPU_RUN_FN static inline
++#define SPU_RUN_OK 1
++#define SPU__RUN(exact, host) (exact)
++typedef int spu_run_ok;
++SPU_RUN_FN int spu_run_good(spu_run_ok ok) { return ok; }
++SPU_RUN_FN u128 spu_run_z(int fast, u128 x) { (void)fast; return x; }
++#endif
++#define SPU__RUN_ARGS int fast, spu_run_ok* ok, u128 a, u128 b
++SPU_RUN_FN u128 spu_run_fa(SPU__RUN_ARGS) { return SPU__RUN(spu_fa(a, b), vaddq_f32(SPU__RUN_V(a), SPU__RUN_V(b))); }
++SPU_RUN_FN u128 spu_run_fs(SPU__RUN_ARGS) { return SPU__RUN(spu_fs(a, b), vsubq_f32(SPU__RUN_V(a), SPU__RUN_V(b))); }
++SPU_RUN_FN u128 spu_run_fm(SPU__RUN_ARGS) { return SPU__RUN(spu_fm(a, b), vmulq_f32(SPU__RUN_V(a), SPU__RUN_V(b))); }
++SPU_RUN_FN u128 spu_run_fma(SPU__RUN_ARGS, u128 c) { return SPU__RUN(spu_fma(a, b, c), vfmaq_f32(SPU__RUN_V(c), SPU__RUN_V(a), SPU__RUN_V(b))); }
++SPU_RUN_FN u128 spu_run_fms(SPU__RUN_ARGS, u128 c) { return SPU__RUN(spu_fms(a, b, c), vfmaq_f32(vnegq_f32(SPU__RUN_V(c)), SPU__RUN_V(a), SPU__RUN_V(b))); }
++SPU_RUN_FN u128 spu_run_fnms(SPU__RUN_ARGS, u128 c) { return SPU__RUN(spu_fnms(a, b, c), vfmsq_f32(SPU__RUN_V(c), SPU__RUN_V(a), SPU__RUN_V(b))); }
+ /* The exact path alone, for tests that check the fast path against it. */
+ SPU__SF_V2(spu_fa_ref, spu__fa_lane(x, y))
+ SPU__SF_V2(spu_fs_ref, spu__fa_lane(x, y ^ 0x80000000u))
+@@ -1294,6 +1328,27 @@ SPU__SSE_CMP(spu_fcgt,  _mm_cmpgt_epi32, spu__sse_key)
+ SPU__SSE_CMP(spu_fcmeq, _mm_cmpeq_epi32, spu__sse_mag)
+ SPU__SSE_CMP(spu_fcmgt, _mm_cmpgt_epi32, spu__sse_mag)
+ #undef SPU__SSE_CMP
++#elif defined(__ARM_NEON) && !defined(SPU_SCALAR_HELPERS)
++/* NEON forms, on the bit patterns, so that exponent 255 is a number (tests/test_spu_helpers.c). */
++SPU__NV_INLINE uint32x4_t spu__nc_nz(uint32x4_t x) { return vtstq_u32(x, vdupq_n_u32(0x7F800000u)); }   /* not an SPU zero */
++SPU__NV_INLINE u128 spu_fceq(u128 a, u128 b) {            /* the same bits, or both zero */
++    const uint32x4_t x = vld1q_u32(a._u32), y = vld1q_u32(b._u32);
++    return spu__nv_u128(vornq_u32(vceqq_u32(x, y), spu__nc_nz(vorrq_u32(x, y))));
++}
++SPU__NV_INLINE u128 spu_fcmeq(u128 a, u128 b) {
++    const uint32x4_t x = vld1q_u32(a._u32), y = vld1q_u32(b._u32);
++    return spu__nv_u128(vornq_u32(vceqzq_u32(vshlq_n_u32(veorq_u32(x, y), 1)), spu__nc_nz(vorrq_u32(x, y))));
++}
++SPU__NV_INLINE u128 spu_fcgt(u128 a, u128 b) {            /* zeros made +0; two negatives order the other way round */
++    uint32x4_t x = vld1q_u32(a._u32), y = vld1q_u32(b._u32);
++    x = vandq_u32(x, spu__nc_nz(x)); y = vandq_u32(y, spu__nc_nz(y));
++    const int32x4_t xs = vreinterpretq_s32_u32(x), ys = vreinterpretq_s32_u32(y);
++    return spu__nv_u128(vbslq_u32(vcltzq_s32(vandq_s32(xs, ys)), vcgtq_s32(ys, xs), vcgtq_s32(xs, ys)));
++}
++SPU__NV_INLINE u128 spu_fcmgt(u128 a, u128 b) {           /* b at least the largest zero pattern: no zero is above it */
++    const uint32x4_t x = vbicq_u32(vld1q_u32(a._u32), vdupq_n_u32(SPU__NV_SIGN)), y = vbicq_u32(vld1q_u32(b._u32), vdupq_n_u32(SPU__NV_SIGN));
++    return spu__nv_u128(vcgtq_u32(x, vmaxq_u32(y, vdupq_n_u32(0x007FFFFFu))));
++}
+ #else
+ static inline u128 spu_fceq(u128 a, u128 b)  { return spu_fceq_ref(a, b); }
+ static inline u128 spu_fcgt(u128 a, u128 b)  { return spu_fcgt_ref(a, b); }
+@@ -1833,7 +1888,7 @@ SPU__XE_INLINE u128 spu_cuflt(u128 a, int i8) {
+ }
+ #elif defined(__aarch64__) && defined(__ARM_NEON) && !defined(SPU_SCALAR_HELPERS)
+ #include <arm_neon.h>
+-/* fi and cflts four lanes at a time on ARM64 (the others keep their references).
++/* fi, cflts, csflt and cuflt four lanes at a time on ARM64 (the others keep their references).
+  * test_spu_float_est.c checks both against the scalar references.
+  *
+  * fi: the reference's arithmetic in 32-bit lanes. (2^13 + base) * 2^19 is 2^32 plus
+@@ -1876,8 +1931,16 @@ static inline u128 spu_cflts(u128 a, int i8) {
+     u128 out; memcpy(&out, &r, 16); return out;
+ }
+ static inline u128 spu_cfltu(u128 a, int i8)   { return spu_cfltu_ref(a, i8); }
+-static inline u128 spu_csflt(u128 a, int i8)   { return spu_csflt_ref(a, i8); }
+-static inline u128 spu_cuflt(u128 a, int i8)   { return spu_cuflt_ref(a, i8); }
++/* csflt/cuflt: in the round-toward-zero mode the host's conversion truncates like the SPU's, and
++ * the power of two is exact for scales 0..126 (1 * 2^-126 is still normal). Others use the reference. */
++#define SPU__NEON_CXFLT(name, cvt) static inline u128 name(u128 a, int i8) { \
++    const int scale = 155 - (i8 & 0xFF); \
++    if (scale < 0 || scale > 126 || !spu__nv_rz()) return name##_ref(a, i8); \
++    const float32x4_t f = vmulq_f32(cvt, vreinterpretq_f32_u32(vdupq_n_u32((uint32_t)(127 - scale) << 23))); \
++    u128 out; vst1q_f32(out._f32, f); return out; }
++SPU__NEON_CXFLT(spu_csflt, vcvtq_f32_s32(vld1q_s32(a._s32)))
++SPU__NEON_CXFLT(spu_cuflt, vcvtq_f32_u32(vld1q_u32(a._u32)))
++#undef SPU__NEON_CXFLT
+ #else
+ static inline u128 spu_fi(u128 a, u128 b)      { return spu_fi_ref(a, b); }
+ static inline u128 spu_frest(u128 a)           { return spu_frest_ref(a); }
+diff --git a/runtime/spu/tests/test_spu_float_est.c b/runtime/spu/tests/test_spu_float_est.c
+index 0cda949f..a167f141 100644
+--- a/runtime/spu/tests/test_spu_float_est.c
++++ b/runtime/spu/tests/test_spu_float_est.c
+@@ -1,8 +1,9 @@
+-/* The vector spu_fi/frest/frsqest/cflts/cfltu/csflt/cuflt (AVX2 on x86) must be bit-identical
++/* The vector spu_fi/frest/frsqest/cflts/cfltu/csflt/cuflt (AVX2 on x86, NEON) must be bit-identical
+  * to the scalar references (spu_*_ref) for every input: random words, ordinary floats, the
+  * normal/extended-range boundaries, zeros and denormals, integers of every magnitude, and every
+  * scale immediate. Prints a rough speed comparison too. Build on x86 with AVX2:
+- *   cc -O2 -mavx2 -mfma -I../../../include -I.. test_spu_float_est.c -o t && ./t */
++ *   cc -O2 -mavx2 -mfma -I../../../include -I.. test_spu_float_est.c -o t && ./t
++ * On arm64 it runs in the lifted code's FPCR mode (round toward zero, flush to zero). */
+ #include "../spu_helpers.h"
+ #include <stdio.h>
+ #include <stdlib.h>
+@@ -62,10 +63,13 @@ static void report(const char* op, int imm, u128 a, u128 b, u128 got, u128 want)
+ 
+ int main(void)
+ {
+-#if !(defined(__AVX2__) && !defined(__ARM_NEON) && !defined(SPU_SCALAR_HELPERS))
+-    puts("test_spu_float_est: no AVX2, nothing to compare");
++#if !((defined(__AVX2__) || defined(__aarch64__)) && !defined(SPU_SCALAR_HELPERS))
++    puts("test_spu_float_est: no AVX2 or NEON, nothing to compare");
+     return 0;
+ #else
++#ifdef __aarch64__
++    __asm__ volatile("msr fpcr, %0" :: "r"(SPU_FPCR_RZFZ));
++#endif
+     const long N = 2000000;
+     for (long it = 0; it < N; it++) {
+         u128 f, g, n;
+diff --git a/tools/spu_lifter.py b/tools/spu_lifter.py
+index 1602cc7b..dc8dcbdf 100644
+--- a/tools/spu_lifter.py
++++ b/tools/spu_lifter.py
+@@ -1157,8 +1157,10 @@ class SPULifter:
+         lines = [SOURCE_PREAMBLE.format(header_name=header_name), ""]
+         weak = "__attribute__((weak)) " if getattr(self, "weak_emit", False) else ""
+         for f in self.functions:
++            runs, body = float_runs(f.name, f.body_lines)
++            lines.extend(runs)
+             lines.append(f"void {weak}{f.name}(spu_context* ctx) {{")
+-            for b in f.body_lines:
++            for b in body:
+                 lines.append(b if b.endswith(":") else f"    {b}")
+             lines.append("}")
+             lines.append("")
+@@ -1198,6 +1200,75 @@ class SPULifter:
+         lines.append("")
+         return "\n".join(lines)
+ 
++# ---------------------------------------------------------------------------
++# Float runs: one range check for a whole stretch of single-precision ops
++# ---------------------------------------------------------------------------
++_RUN_FLOAT = {"spu_fa", "spu_fs", "spu_fm", "spu_fma", "spu_fms", "spu_fnms"}
++# The double-precision helpers switch the host's rounding mode.
++_RUN_ENDS = {"spu_dfa", "spu_dfs", "spu_dfm", "spu_dfma", "spu_dfms", "spu_dfnms", "spu_dfnma",
++             "spu_frds"}
++_RUN_OP = re.compile(r"\s*ctx->gpr\[(\d+)\] = (spu_\w+)\(([^;]*)\);\s*$")
++_RUN_SKIP = re.compile(r"\s*/\*[^*]*\*/;\s*$")
++_RUN_REG = re.compile(r"ctx->gpr\[(\d+)\]")
++
++
++def float_runs(name: str, body: list[str]) -> tuple[list[str], list[str]]:
++    """Move each stretch of repeatable statements (register ops, local-store reads) with two or
++    more single-precision ops into NAME_r<k>(ctx, fast); returns those functions and the new body.
++
++    With `fast` the float ops are the host's own and one check at the end covers them all
++    (spu_run_*, spu_helpers.h). If it fails, NAME_r<k>x repeats the stretch with the exact ops, so
++    a register the stretch reads before writing it is stored only after the check.
++    """
++    funcs, out, lines, run = [], [], [], []
++
++    def close():
++        if sum(fn in _RUN_FLOAT for _, fn, _ in run) < 2:
++            out.extend(lines)
++        else:
++            k = f"{name}_r{len(funcs)}"
++            now, live_in, code = {}, set(), []     # register -> index of its latest definition
++            for i, (rd, fn, args) in enumerate(run):
++                def use(m, raw=fn in _RUN_FLOAT):
++                    if m[1] not in now:
++                        live_in.add(m[1])
++                        return m[0]
++                    j = now[m[1]]
++                    return f"{'f' if raw and run[j][1] in _RUN_FLOAT else 't'}{j}"
++                args = _RUN_REG.sub(use, args)
++                now[rd] = i
++                code.append(f"const u128 f{i} = spu_run_{fn[4:]}(fast, &ok, {args}), "
++                            f"t{i} = spu_run_z(fast, f{i});" if fn in _RUN_FLOAT
++                            else f"const u128 t{i} = {fn}({args});")
++            for rd, i in now.items():
++                if rd not in live_in:
++                    code[i] += f" ctx->gpr[{rd}] = t{i};"
++            funcs.append("\n".join(
++                [f"SPU_RUN_FN int {k}(spu_context* ctx, const int fast) {{",
++                 "    spu_run_ok ok = SPU_RUN_OK;"] + [f"    {c}" for c in code] +
++                ["    if (fast && !spu_run_good(ok)) return 0;"] +
++                [f"    ctx->gpr[{rd}] = t{i};" for rd, i in now.items() if rd in live_in] +
++                ["    return 1;", "}",
++                 f"static SPU_NOINLINE_COLD void {k}x(spu_context* ctx) {{ {k}(ctx, 0); }}", ""]))
++            out.append(f"    if (!{k}(ctx, SPU_RUN_FAST)) {k}x(ctx);")
++        lines.clear()
++        run.clear()
++
++    for line in body:
++        m = _RUN_OP.match(line)
++        # An op that is handed ctx can touch more than registers; the local-store read cannot.
++        if m and m[2] not in _RUN_ENDS and (m[2] == "spu_ls_read128"
++                                            or not re.search(r"\bctx\b(?!->)", m[3])):
++            run.append(m.groups())
++        elif not _RUN_SKIP.match(line):
++            close()
++            out.append(line)
++            continue
++        lines.append(line)
++    close()
++    return funcs, out
++
++
+ # ---------------------------------------------------------------------------
+ # CLI
+ # ---------------------------------------------------------------------------
+diff --git a/tools/test_spu_lifter_float_runs.py b/tools/test_spu_lifter_float_runs.py
+new file mode 100644
+index 00000000..c8e2c518
+--- /dev/null
++++ b/tools/test_spu_lifter_float_runs.py
+@@ -0,0 +1,135 @@
++#!/usr/bin/env python3
++"""Float runs (float_runs, spu_lifter.py) must not change what lifted code computes.
++
++Lifts one small program with and without them and compares every result, with inputs that
++overflow, that only the SPU can represent (exponent 255) and that give a negative zero. Only an
++ARM64 host takes the fast form; others run the exact ops either way.
++
++Usage:
++    python3 tools/test_spu_lifter_float_runs.py
++"""
++
++import os
++import shutil
++import struct
++import subprocess
++import sys
++import tempfile
++import unittest
++from pathlib import Path
++from unittest import mock
++
++TOOLS = Path(__file__).resolve().parent
++RUNTIME = TOOLS.parent / 'runtime' / 'spu'
++sys.path.insert(0, str(TOOLS))
++
++import spu_lifter  # noqa: E402
++from spu_disasm import disassemble_spu  # noqa: E402
++
++
++def ri10(op8, i10, ra, rt):
++    return (op8 << 24) | ((i10 & 0x3FF) << 14) | (ra << 7) | rt
++
++
++def rr(op11, rb, ra, rt):
++    return (op11 << 21) | (rb << 14) | (ra << 7) | rt
++
++
++PROGRAM = [
++    ri10(0x34, 0, 3, 4),                                  # lqd  $4, 0($3)
++    rr(0x2C4, 5, 4, 7),                                   # fa   $7, $4, $5
++    rr(0x2C6, 5, 7, 7),                                   # fm   $7, $7, $5
++    (0xE << 28) | (6 << 21) | (7 << 14) | (4 << 7) | 6,   # fma  $6, $4, $7, $6   reads $6 first
++    ri10(0x24, 1, 3, 6),                                  # stqd $6, 16($3)       ends the run
++    rr(0x2C4, 6, 7, 8),                                   # fa   $8, $7, $6       alone: no run
++    rr(0x1A8, 0, 0, 0),                                   # bi   $0
++]
++
++DRIVER = r'''
++#include "lifted.h"
++#include <stdio.h>
++SPU_THREAD_LOCAL void (*g_spu_trampoline_fn)(spu_context*);
++volatile int g_spu_direct = 0;
++uint8_t g_spu_stack_reset_hint[1024];
++void spu_indirect_branch(spu_context* ctx) { (void)ctx; }
++void spu_register_function(uint32_t addr, void (*fn)(spu_context*)) { (void)addr; (void)fn; }
++int main(void) {
++    static const uint32_t v[] = { 0, 0x80000000u, 0x3FC00000u, 0xBFC00000u, 0x00400000u, 0x80800000u,
++                                  0x5F800000u, 0x7F7FFFFFu, 0xFF7FFFFFu, 0x7F800000u, 0xFFC00001u };
++    enum { N = sizeof v / sizeof *v };
++#if defined(__aarch64__)
++    __asm__ volatile("msr fpcr, %0" :: "r"((uint64_t)SPU_FPCR_RZFZ));
++#endif
++    static spu_context c;
++    c.ls = c.ls_store;
++    for (int i = 0; i < N * N * N; i++) {
++        u128 in;
++        for (int k = 0; k < 4; k++) {   /* one lane at a time: the others stay ordinary */
++            in._u32[k] = k == i % 4 ? v[i % N] : 0x3F800000u;
++            c.gpr[5]._u32[k] = k == i % 4 ? v[i / N % N] : 0x40400000u;
++            c.gpr[6]._u32[k] = k == i % 4 ? v[i / N / N] : 0xC0000000u;
++        }
++        spu_ls_write128(&c, 0, in);
++        spu_func_00000000(&c);
++        const u128 out = spu_ls_read128(&c, 16);
++        for (int k = 0; k < 4; k++)
++            printf("%08x %08x %08x %08x\n", c.gpr[6]._u32[k], c.gpr[7]._u32[k], c.gpr[8]._u32[k], out._u32[k]);
++    }
++    return 0;
++}
++'''
++
++
++def lift():
++    insns = disassemble_spu(b''.join(struct.pack('>I', w) for w in PROGRAM), 0)
++    lifter = spu_lifter.SPULifter()
++    lifter.func_starts = {0}
++    lifter.lift_function(insns, 0, 4 * len(PROGRAM))
++    return lifter
++
++
++class FloatRuns(unittest.TestCase):
++    def test_a_register_read_first_is_stored_after_the_check(self):
++        source = lift().emit_source('lifted.h')
++        self.assertEqual(source.count('SPU_RUN_FN int '), 1)
++        run = source[source.index('SPU_RUN_FN int '):source.index('return 1;')]
++        before, after = run.split('return 0;')
++        self.assertIn('ctx->gpr[7] =', before)
++        self.assertNotIn('ctx->gpr[6] =', before)
++        self.assertIn('ctx->gpr[6] =', after)
++        self.assertIn('ctx->gpr[8] = spu_fa(', source)
++
++    def test_same_results(self):
++        cc = shutil.which('clang') or shutil.which('cc')
++        if not cc:
++            if os.environ.get('CI'):
++                self.fail('C compiler required in CI')
++            self.skipTest('C compiler unavailable')
++        with mock.patch.object(spu_lifter, 'float_runs', lambda name, body: ([], body)):
++            plain = lift().emit_source('lifted.h')
++        self.assertNotIn('SPU_RUN_FN', plain)
++        results = []
++        for source in (plain, lift().emit_source('lifted.h')):
++            with tempfile.TemporaryDirectory() as tmp:
++                root = Path(tmp)
++                (root / 'lifted.h').write_text(lift().emit_header().replace(
++                    '../../runtime/spu/spu_context.h', (RUNTIME / 'spu_context.h').as_posix()))
++                (root / 'lifted.c').write_text(source.replace(
++                    '../../runtime/spu/spu_helpers.h', (RUNTIME / 'spu_helpers.h').as_posix()))
++                (root / 'driver.c').write_text('#include "spu_helpers.h"\n' + DRIVER)
++                exe = root / ('proof.exe' if sys.platform == 'win32' else 'proof')
++                built = subprocess.run([cc, '-O2', '-frounding-math', '-DSPU_FLOAT_RZ_ONLY',
++                                        '-DSPU_LS_NO_DIAG',
++                                        '-I', str(RUNTIME), '-o', str(exe),
++                                        str(root / 'lifted.c'), str(root / 'driver.c'), '-lm'],
++                                       capture_output=True, text=True)
++                self.assertEqual(built.returncode, 0, built.stderr)
++                ran = subprocess.run([str(exe)], capture_output=True, text=True, timeout=30)
++                self.assertEqual(ran.returncode, 0, ran.stderr)
++                results.append(ran.stdout)
++        self.assertEqual(results[0].count('\n'), 4 * 11 ** 3)
++        self.assertEqual(results[0], results[1])
++
++
++if __name__ == '__main__':
++    unittest.main()

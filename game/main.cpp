@@ -237,7 +237,7 @@ static DWORD WINAPI frame_clock(LPVOID)
             rsx_ok ? "OK -- window open" : "FAILED");
 
     unsigned  last_flip = 0;
-    ULONGLONG next_tick = GetTickCount64();
+    ULONGLONG next_tick = GetTickCount64() * 60;   /* in 1/60 ms: a vblank (59.94 Hz) is exactly 1001 */
 
     for (;;) {
         /* Wait on the FIFO kick event, not a flat Sleep(4): the runtime
@@ -245,7 +245,7 @@ static DWORD WINAPI frame_clock(LPVOID)
          * a ring recycle, and, opted in, an SPU write of put). Nothing kicks:
          * the same 4 ms. GCM_FIFO_KICK=0 restores the plain sleep. */
         cellGcm_fifo_kick_wait(4);
-        ULONGLONG now = GetTickCount64();
+        ULONGLONG now = GetTickCount64() * 60;
 
         int fired = 0;
         while ((long long)(now - next_tick) >= 0 && fired < 240) {
@@ -264,7 +264,7 @@ static DWORD WINAPI frame_clock(LPVOID)
              * labels the game's per-frame logic blocks on, so it has to keep
              * advancing at 60 Hz even while present() throttles. */
             if (rsx_ok) cellGcm_rsx_process_fifo();
-            next_tick += 16;             /* ~60 Hz */
+            next_tick += 1001;           /* 16 ms made it 62.5 Hz: LBP, capped at 2 vblanks a frame, ran 4% fast */
             fired++;
         }
         if (fired >= 240) next_tick = now;   /* fell too far behind -- resync */
@@ -605,6 +605,10 @@ int main(int, char**)
     /* LBP asks for 8 SPUs per job list (WWS job manager) and clears the count itself. Spending it on
      * admission used it up before the list could run, and a slow idle probe found the work 50 ms later. */
     setenv("SPURS_IDLE_PROBE", "0", 0);
+    /* A dispatch wakes only the worker it is for, not all five. */
+    setenv("PS3RECOMP_SPURS_WORKER_WAKE", "1", 0);
+    /* Every DMA command looked up its engine under one lock shared by all SPU threads: a tenth of their time. */
+    setenv("SPU_MFC_LOOKUP_CACHE", "1", 0);
     /* Complete a flip when it executes, not on the next 60 Hz tick; label 0x41 still paces LBP to 30 fps. */
     setenv("PS3RECOMP_GCM_FLIP_PACING", "adaptive", 0);
     /* LBP reads its 2560x720 depth in ~60 draws a frame, over depth an earlier pass laid down: convert it

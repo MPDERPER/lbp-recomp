@@ -213,7 +213,12 @@ if(SPU_SOURCES)
         INCLUDE_DIRECTORIES "${PS3RECOMP_DIR}/runtime/spu"
         COMPILE_DEFINITIONS SPU_USE_DISPATCH_MT)
     if(NOT MSVC OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-        set_source_files_properties(${SPU_SOURCES} PROPERTIES COMPILE_OPTIONS "-O2")
+        set(SPU_OPTIONS -O2)
+        # Android runs SPU floats in the SPU's own rounding mode: clang must not fold constants in its default one.
+        if(ANDROID)
+            list(APPEND SPU_OPTIONS -frounding-math)
+        endif()
+        set_source_files_properties(${SPU_SOURCES} PROPERTIES COMPILE_OPTIONS "${SPU_OPTIONS}")
     endif()
 endif()
 
