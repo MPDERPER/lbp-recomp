@@ -17,7 +17,7 @@ The live bars are on the [milestones page](https://github.com/MPDERPER/lbp-recom
 | 4 | Settings, resolution scale, a launcher that imports a dump, stable saves | `░░░░░░░░░░` 0 of 4 |
 | — | Contributor setup: a clone that builds on any PC; fixes sent upstream | `░░░░░░░░░░` 0 of 2 |
 
-**Where it stands (2026-12-22):** the first story level runs on Windows and on the AYN Thor with a correct picture. On the Thor it averages about 24 fps at stock clocks (30 is the game's own frame rate). Frame rates reported here before 2026-12-22 counted most frames twice. About one boot in six used to quit by itself while loading; that is fixed and proven on the Thor, and still to be rerun on Windows ([#7](https://github.com/MPDERPER/lbp-recomp/issues/7)). Touch controls are not built yet, and phones and levels after the first are untested.
+**Where it stands (2026-12-23):** on the AYN Thor the introduction level runs at the game's own 30 fps and can be finished, the Pod opens, and the first story level, First Steps, runs at about 27 fps, all with a correct picture at stock clocks. Nobody has played First Steps to its end yet. Windows runs the introduction level; it has not been rerun with the changes since 2026-12-22, including the fix for boots that quit while loading ([#7](https://github.com/MPDERPER/lbp-recomp/issues/7)). Touch controls are not built yet, and phones and later levels are untested.
 
 ## How it works
 

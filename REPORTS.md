@@ -588,3 +588,46 @@ Checked on the Thor: Home and back, twice in one run and once in each of two mor
 Also fixed there: the swapchain was remade every frame (4199 times in 150 s), after a device idle, because Android answers `VK_SUBOPTIMAL_KHR` to every present on the Thor's sideways panel. It is made 2 times now. No fps gain (25.3 against 25.4).
 That second change first shipped with a mistake (`e1ded9c`): it ignored `SUBOPTIMAL` altogether, and half of the returns (4 of 8) came back squashed to 95% of the width. The window is 1920x1025 for a moment while the status bar leaves, and no other event reports that it grew. Now `SUBOPTIMAL` counts when the surface size differs from the swapchain: 0 of 8 squashed, with the small size seen 8 times in that run.
 Not checked: Windows (PC in use; only the shared window check moved into one function there), the Vulkan validation layer, turning the device's screen off, other devices.
+
+### The introduction level runs at the game's own frame rate (2026-12-23) - Thor 26.1 -> 30 fps
+
+Correction first: what this file calls "the first level" up to here is the introduction level, before the Pod. The first story level, First Steps, comes below.
+
+LBP shows one frame per two screen refreshes, so 29.97 fps is its ceiling on a PS3 too. What closed the gap:
+- SPURS: a worker takes its next requested job itself, and a dispatch wakes one worker, not five.
+- DMA: every command looked up its engine under one lock shared by all SPU threads. The lookup is remembered per thread now (`SPU_MFC_LOOKUP_CACHE=1`).
+- SPU floats: a stretch of single-precision operations runs on the ARM core's own instructions, with one range check at its end and an exact repeat if that fails (`spu_lifter.py`).
+- Our screen clock ticked at 62.5 Hz, not 59.94, so the game ran 4% fast.
+
+Checked: 44,748 converted SPU functions, 40 made-up states each, give the same bits as the exact operations, and a planted bug is found. The introduction level can be finished with scripted presses, and the Pod opens after it.
+Also fixed: the video on the level's TVs filled only a quarter of the screen. The TV shows a 640x360 part of a 1280x720 surface, and the whole surface was bound.
+
+### First Steps, the first story level (2026-12-23) - Thor 17.5 -> 27.5 fps
+
+Same savegame, same spot, stock clocks. Each row adds to the one above:
+
+| Change | fps |
+|---|---|
+| before | 17.4-17.5 |
+| the screen clock has a thread of its own | 22.4-22.8 |
+| draw batches are submitted without waiting for the one before | 23.0-23.5 |
+| direct present (`PS3RECOMP_VK_DIRECT_PRESENT=1`) | 23.6-24.0 |
+| the SPURS ready count is stored without the instance lock | 25.5-26.0 |
+| a zero sleep really sleeps, and a store of the put word wakes the drawing thread | 27.5 |
+
+- The screen clock ran on the drawing thread. Beats that fell into a long drawing pass came late and reached the game as one, so its frames waited for a beat that should have been there.
+- LBP's main thread waits for SPU jobs in a loop of `sys_timer_usleep(0)`. That call returned at once, so the thread spun for 20 of every 39 ms, mostly on the fastest core, and the SPU threads ran on the others. It now gives the core away for ~55 us. Four variants, alternating every 2 s within one run, 13 windows each: +2.0 fps (+-0.2) for the sleep alone, +2.5 with the wake-up as well, +1.3 with a 200 us sleep.
+- Keeping the SPU registers in C variables across a converted function changed nothing measurable here. It stays, because the exactness test passes and later steps build on it.
+
+Checked: `test_vulkan_draw_batch` on the Thor gives the same picture for all 6 batch sizes, and 3 versions broken on purpose fail. The SPURS scheduler tests pass 5 times each, and the sleep test passes in both modes. The picture in First Steps is correct.
+
+A review of all this found, and these are fixed:
+- The lock-free ready count could be lost where the scheduler lowers the count itself. That is the default admission, so Windows, not the Android app. A new check in `test_spurs_scheduler.c` fails 3 of 3 times without the fix and passes with it.
+- About every 2 s one frame came a screen refresh early in scenes that run at the game's cap (31 and 30 fps in turn, where 29.97 is the cap). So the frame rates above can be up to 0.5 fps too high. The 2 s bound on a blocked wait counted from the first wait for a value, not from the current one. This is in ps3recomp itself. `test_gcm_flip_stream.c` has a case for it.
+- Eight of ps3recomp's GCM tests no longer linked since our change of 2026-12-16 (one missing stand-in). They link and pass on this PC again.
+- `test_vulkan_draw_batch` never filled a batch or a ring, as its header claims. It does now, and passes on this PC (RTX 5080). Not rerun on the Thor yet.
+- Four comments about SPU diagnostics and two about batches said things that are no longer true.
+
+Also in the code, but not measured yet: the Android build leaves most debug probes out of the SPU runtime, and lifted code sets DMA parameters without a call.
+
+Not checked: any of the fixes and the last change on the Thor, leaving the app and coming back since the screen clock has its own thread, finishing First Steps, sound by ear, playing by hand, later levels, other devices, Windows, the Vulkan validation layer.

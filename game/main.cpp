@@ -224,6 +224,21 @@ static void keep_off_slow_cores(void)
 }
 #endif
 
+/* The vblank beat, on a thread of its own. The RSX thread made it before: the beats that fell in a long
+ * FIFO drain came late and reached the game as one. LBP flips on every second beat, so its frames in First
+ * Steps waited 19 ms for one that should have been there already. */
+static DWORD WINAPI vblank_clock(LPVOID)
+{
+    ULONGLONG next_tick = GetTickCount64() * 60;   /* in 1/60 ms: a vblank (59.94 Hz) is exactly 1001 */
+    for (;;) {
+        const long long early = (long long)(next_tick - GetTickCount64() * 60);
+        if (early > 0) { Sleep((DWORD)(early / 60 + 1)); continue; }
+        cellGcmTickVBlank();
+        cellGcmTickFlip();
+        next_tick += early < -240 * 1001 ? 1001 - early : 1001;   /* fell too far behind -- resync */
+    }
+}
+
 static DWORD WINAPI frame_clock(LPVOID)
 {
 #ifdef __ANDROID__
@@ -236,8 +251,8 @@ static DWORD WINAPI frame_clock(LPVOID)
     fprintf(stderr, "[rsx] %s backend init %s\n", RSX_BACKEND_NAME,
             rsx_ok ? "OK -- window open" : "FAILED");
 
-    unsigned  last_flip = 0;
-    ULONGLONG next_tick = GetTickCount64() * 60;   /* in 1/60 ms: a vblank (59.94 Hz) is exactly 1001 */
+    CreateThread(NULL, 0, vblank_clock, NULL, 0, NULL);
+    unsigned last_flip = 0;
 
     for (;;) {
         /* Wait on the FIFO kick event, not a flat Sleep(4): the runtime
@@ -245,36 +260,18 @@ static DWORD WINAPI frame_clock(LPVOID)
          * a ring recycle, and, opted in, an SPU write of put). Nothing kicks:
          * the same 4 ms. GCM_FIFO_KICK=0 restores the plain sleep. */
         cellGcm_fifo_kick_wait(4);
-        ULONGLONG now = GetTickCount64() * 60;
+        if (auto poll = port_extension()->frame_poll) poll();
 
-        int fired = 0;
-        while ((long long)(now - next_tick) >= 0 && fired < 240) {
-            cellGcmTickVBlank();
-            cellGcmTickFlip();
+        /* Drain every pass, not only at 60 Hz: titles
+         * fence every render pass on a label the drain writes, and one wave of
+         * those at 16 ms apiece paces the guest into single-figure frame rates.
+         * The real RSX writes them in microseconds. */
+        if (rsx_ok) {
             /* Present a pending flip BEFORE draining any further. The flip
              * fires at a get==put frame boundary on the guest thread, so the
              * batch held right now is exactly the completed frame; presenting
              * after the drain races the guest's next-frame writes and shows a
              * mixed one. */
-            if (rsx_ok && cellGcm_take_flip_pending()) {
-                present_guest_frame();
-                last_flip = cellGcm_flip_request_count();
-            }
-            /* Drain the FIFO every tick. This is what writes the RSX sync-fence
-             * labels the game's per-frame logic blocks on, so it has to keep
-             * advancing at 60 Hz even while present() throttles. */
-            if (rsx_ok) cellGcm_rsx_process_fifo();
-            next_tick += 1001;           /* 16 ms made it 62.5 Hz: LBP, capped at 2 vblanks a frame, ran 4% fast */
-            fired++;
-        }
-        if (fired >= 240) next_tick = now;   /* fell too far behind -- resync */
-        if (auto poll = port_extension()->frame_poll) poll();
-
-        /* Drain at the outer cadence too, not only on the 16 ms tick: titles
-         * fence every render pass on a label the drain writes, and one wave of
-         * those at 16 ms apiece paces the guest into single-figure frame rates.
-         * The real RSX writes them in microseconds. */
-        if (rsx_ok) {
             if (cellGcm_take_flip_pending()) {
                 present_guest_frame();
                 last_flip = cellGcm_flip_request_count();
@@ -611,6 +608,10 @@ int main(int, char**)
     setenv("SPU_MFC_LOOKUP_CACHE", "1", 0);
     /* Complete a flip when it executes, not on the next 60 Hz tick; label 0x41 still paces LBP to 30 fps. */
     setenv("PS3RECOMP_GCM_FLIP_PACING", "adaptive", 0);
+    /* LBP stores the put word itself: wake the drawing thread on that store, or it finds the commands up to 4 ms later. */
+    setenv("PS3RECOMP_GCM_PPU_PUT_KICK", "1", 0);
+    /* Present without waiting for the GPU: the wait held up the drawing thread twice a frame. */
+    setenv("PS3RECOMP_VK_DIRECT_PRESENT", "1", 0);
     /* LBP reads its 2560x720 depth in ~60 draws a frame, over depth an earlier pass laid down: convert it
      * once a pass, not once a draw (~20 ms of GPU time a frame on Adreno 740). */
     setenv("PS3RECOMP_ENG_FEEDBACK_PER_PASS", "1", 0);
