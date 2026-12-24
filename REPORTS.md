@@ -667,9 +667,9 @@ Later the same evening:
 On 2026-12-24/25, on the Thor, scripted buttons, stock clocks:
 
 - The very first start, no shaders saved: longest stop 2.0 s, before 3.1 s (one run now, two before). HLSL legalisation was most of our own part and is skipped now unless the validator refuses the module; the register files are cleared with lists instead of loops. Translation of 147 shader pairs 515 ms, before 2,086 ms; the driver's part 1,850 ms, before 1,613 ms. On the PC all 140 dumped LBP shaders draw bit-identical pictures (random inputs).
-- With that build: the tutorial up to and including the Popit part is right in 28 pictures, 29.8-30.0 fps from 81 to 243 s, graphics chip 32-37 % busy at 401 MHz (33-38 % before).
+- With that build: the tutorial up to and including the Popit part is right in 28 pictures, 29.8-30.0 fps from 81 to 243 s, graphics chip 32-37 % busy at 401 MHz (33-38 % before). The end of the tutorial and the Pod are right too, windows see-through, 29.5-30.0 fps with a picture every 5 s. The Pod's first visit ever, with its shaders still to build, stopped for 766 ms.
 - An independent review of the evening's commit found no fault in the picture or the timing. Fixed from it: the test for rectangle clears never ran the batched path the game uses; the saved shader file was rewritten 22 times a run with nothing new in it. The review's last step, a second reviewer trying to refute the findings, was not run.
 
 Still open: about 2 s at the level start on the very first start, most of it the graphics driver. Later starts can still meet a few new ones there: while a level loads, the game draws with placeholder textures without gamma, and gamma is part of the shader text, so the mix depends on timing (14 of 95 pixel shaders differ only in that). 172 ms around the first picture of the Pod (242-261 ms before; one run). `PS3RECOMP_USLEEP_SPIN_US` also makes the 10 us waits for jobs spin, about 1.7 ms of one core a frame: to be looked at with the heat.
 
-Not checked: playing by hand, sound by ear in these runs, Windows with the changes since 20:02 on 2026-12-23 (textures, 16 ms wait, shader translation), the Pod's pictures with the newest shaders.
+Not checked: playing by hand, sound by ear in these runs, Windows with the changes since 20:02 on 2026-12-23 (textures, 16 ms wait, shader translation).
