@@ -644,7 +644,8 @@ int main(int, char**)
     /* SPU floats run natively in the SPU's own rounding mode: same bits as the emulation, about a quarter less SPU time. */
     setenv("SPU_FLOAT_RZ", "1", 0);
     /* LBP gives up on a TV video picture after 1000 sleeps of 30 us. The kernel makes each ~90 us, so a late frame
-     * cost 90 ms more, not 30. Not longer sleeps, and not zero ones: those have to give the core away. */
+     * cost 90 ms more, not 30. Not longer sleeps, and not zero ones: those have to give the core away.
+     * shortcut: the 10 us waits for jobs spin too, ~1.7 ms a frame; look at it again with the heat. */
     setenv("PS3RECOMP_USLEEP_SPIN_US", "31", 0);
     snprintf(path, sizeof path, "%s/env.txt", base);
     if (FILE* f = fopen(path, "r")) {   /* test switches (PAD_AUTOPRESS=1, ...) without a rebuild */

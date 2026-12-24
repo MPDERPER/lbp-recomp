@@ -652,7 +652,7 @@ Speed on the Thor, stock clocks, scripted buttons, frames counted by the game's 
 | hitches while a TV video plays | 114-132 ms, about every 3 s | 56-73 ms |
 
 - The hitches: when a frame runs long, the game updates its video twice in one frame and polls for a picture that has not been sent to the graphics chip yet. It gives up after 1000 sleeps of 30 us. Android makes each of those about 90 us long. `PS3RECOMP_USLEEP_SPIN_US=31` makes them exact.
-- Built shaders are saved now, also between starts.
+- Built shaders are saved now, also between starts (Android; on Windows only when started with `scripts/run_windows.sh`, and without the driver's part).
 - The converted SPU code in this build against the exact reference, on the Thor, 44,748 functions: 40 inputs each, none differ, 24 not comparable because a time-out fell differently. Followed through their jumps with 2 inputs each: 6 looked different, but repeated alone all 6 are the same in both builds (each build had its time-out on another input); 232 not comparable.
 - Leaving the game and coming back, 6 times in the Pod: same process, full picture, still moving, 30 fps afterwards.
 
@@ -661,9 +661,15 @@ Later the same evening:
 - The switches are part of the app now. Those that every platform needs are in one place, `lbp_defaults` in `game/main.cpp`; before, half of them were set on Android only.
 - That was also why Windows ran the level at 17 fps with freezes of 6-7 s (waits on a label that "gave up after 2000 ms"). Without any switch set by hand it now runs the tutorial at 25-30 fps while the PC was also compiling, longest frame 936 ms at the level start, no wait gives up, and the pictures of the Popit part are right.
 - Leaving and returning 4 times inside the level on the Thor: same process, full moving picture, 30 fps afterwards.
-- New textures and render targets no longer wait for the GPU (two waits each before). Level start on the Thor with all shaders saved: 223 ms in one run with a recording on, against 278-293 ms in three runs before. The 417 ms given earlier came from a run that still had to build some shaders. `test_vulkan_draw_batch.c` covers it and fails on the old way.
+- New textures and render targets no longer wait for the GPU (two waits each before). Level start on the Thor: 223 and 245 ms in two runs with all shaders saved, 272 ms in one that still built a few, against 278-293 ms in three runs before. The 417 ms given earlier came from a run that still had to build some shaders. `test_vulkan_draw_batch.c` covers it and fails on the old way.
 - The hitches during TV videos: LBP's "game host" thread asks for a 33.3 ms wait and got 34 ms or more, so now and then a frame found no game tick and a later frame did two updates. `hle_net_select` now returns after 16 ms at most. Result on the Thor: no frame with two updates in 130 s (3 in 10 s before), 3 frames without a tick (3 in 10 s before). 10 of 3,889 frames took longer than 50 ms, the longest 66 ms, for other reasons. 10 s blocks from 152 to 274 s: 29.7-30.0 fps, before 29.3-30.0. One run each.
 
-Still open: the first start ever stops for about 3.1 s at the level start to build shaders (3.7 s of building in the first 100 s). Later starts can still meet a few new ones there: while a level loads, the game draws with placeholder textures without gamma, and gamma is part of the shader text, so the mix depends on timing (14 of 95 pixel shaders differ only in that). 172 ms around the first picture of the Pod (242-261 ms before; one run).
+On 2026-12-24/25, on the Thor, scripted buttons, stock clocks:
 
-Not checked: playing by hand, sound by ear in these runs, ps3recomp's engine tests on the Thor, Windows, and pictures of the tutorial with the last two changes (textures, 16 ms wait), an independent review of the whole change.
+- The very first start, no shaders saved: longest stop 2.0 s, before 3.1 s (one run now, two before). HLSL legalisation was most of our own part and is skipped now unless the validator refuses the module; the register files are cleared with lists instead of loops. Translation of 147 shader pairs 515 ms, before 2,086 ms; the driver's part 1,850 ms, before 1,613 ms. On the PC all 140 dumped LBP shaders draw bit-identical pictures (random inputs).
+- With that build: the tutorial up to and including the Popit part is right in 28 pictures, 29.8-30.0 fps from 81 to 243 s, graphics chip 32-37 % busy at 401 MHz (33-38 % before).
+- An independent review of the evening's commit found no fault in the picture or the timing. Fixed from it: the test for rectangle clears never ran the batched path the game uses; the saved shader file was rewritten 22 times a run with nothing new in it. The review's last step, a second reviewer trying to refute the findings, was not run.
+
+Still open: about 2 s at the level start on the very first start, most of it the graphics driver. Later starts can still meet a few new ones there: while a level loads, the game draws with placeholder textures without gamma, and gamma is part of the shader text, so the mix depends on timing (14 of 95 pixel shaders differ only in that). 172 ms around the first picture of the Pod (242-261 ms before; one run). `PS3RECOMP_USLEEP_SPIN_US` also makes the 10 us waits for jobs spin, about 1.7 ms of one core a frame: to be looked at with the heat.
+
+Not checked: playing by hand, sound by ear in these runs, Windows with the changes since 20:02 on 2026-12-23 (textures, 16 ms wait, shader translation), the Pod's pictures with the newest shaders.

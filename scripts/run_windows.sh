@@ -12,10 +12,11 @@ SECS=${1:-300}
 HDD0=run/hdd0
 rm -rf "${HDD0:?}" run/hdd1
 cp -r input/hdd0 "$HDD0"
-mkdir -p run/hdd1 run/logs run/shots
+mkdir -p run/hdd1 run/logs run/shots run/shaders-pc
 
 export PS3_VFS_ROOT=C:/lbp/input/disc PS3_HDD0_ROOT=C:/lbp/run/hdd0 PS3_HDD1_ROOT=C:/lbp/run/hdd1 \
     PS3_DEV_FLASH=C:/lbp/tools/rpcs3/dev_flash \
+    PS3RECOMP_SPIRV_CACHE=C:/lbp/run/shaders-pc \
     PS3RECOMP_VK_FPS=1 PS3_HLE_TRACE=200 ${SPU_DUMP_MISS:+SPU_DUMP_MISS=$SPU_DUMP_MISS}   # the game's own settings: lbp_defaults in game/main.cpp
 log=run/logs/boot-$(date +%Y%m%d-%H%M%S).log
 echo "log: $log"
