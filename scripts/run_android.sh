@@ -24,7 +24,7 @@ echo "device $SERIAL, $NDISP display(s), launching: $LAUNCH"
 $A shell am force-stop $PKG
 $A logcat -c
 $A shell $LAUNCH
-powershell -NoProfile -Command "Start-Sleep $SECS"
+sleep "$SECS"
 
 # screencap -d takes the physical display id; SurfaceFlinger lists them in logical-display order.
 PHYS=$($A shell dumpsys SurfaceFlinger --display-id | tr -d '\r' | awk -v n="${DISP:-0}" 'NR==n+1{sub(/^Display /,""); print $1}')

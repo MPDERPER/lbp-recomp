@@ -451,6 +451,50 @@ static void port_extension_stop_once(void)
     if (auto stop = port_extension()->stop) stop();
 }
 
+/* What LBP needs on every platform; a variable that is already set wins. */
+static void def(const char* k, const char* v)
+{
+    if (getenv(k)) return;
+#ifdef _WIN32
+    _putenv_s(k, v);
+#else
+    setenv(k, v, 1);
+#endif
+}
+
+static void lbp_defaults(void)
+{
+    def("PS3RECOMP_VK_WINDOW", "1");
+    def("PS3RECOMP_VK_GUEST_PROGRAMS", "1");
+    def("PS3_TITLE", "LittleBigPlanet");
+    def("PS3_GAME_BOOT_PATCH", "1");   /* the EBOOT is the 1.30 update's */
+    /* LBP's flips wait on label 0x41, which its vblank handler sets every 2nd vblank:
+     * honouring the acquire gives 30 fps; skipping it ran the intro movie at 2x. */
+    def("GCM_SEMA_ACQUIRE", "1");
+    def("GCM_SEMA_ACQUIRE_MS", "2000");
+    /* Unbatched, every draw is a submit plus a fence wait: ~1 ms each on Adreno, 400 ms a frame in level. */
+    def("VK_DRAW_BATCH", "1");
+    /* LBP asks for 8 SPUs per job list (WWS job manager) and clears the count itself. Spending it on
+     * admission used it up before the list could run, and a slow idle probe found the work 50 ms later. */
+    def("SPURS_IDLE_PROBE", "0");
+    /* A dispatch wakes only the worker it is for, not all five. */
+    def("PS3RECOMP_SPURS_WORKER_WAKE", "1");
+    /* Every DMA command looked up its engine under one lock shared by all SPU threads: a tenth of their time. */
+    def("SPU_MFC_LOOKUP_CACHE", "1");
+    /* Complete a flip when it executes, not on the next 60 Hz tick; label 0x41 still paces LBP to 30 fps. */
+    def("PS3RECOMP_GCM_FLIP_PACING", "adaptive");
+    /* LBP stores the put word itself: wake the drawing thread on that store, or it finds the commands up to 4 ms later. */
+    def("PS3RECOMP_GCM_PPU_PUT_KICK", "1");
+    /* Present without waiting for the GPU: the wait held up the drawing thread twice a frame. */
+    def("PS3RECOMP_VK_DIRECT_PRESENT", "1");
+    /* LBP reads its 2560x720 depth in ~60 draws a frame, over depth an earlier pass laid down: convert it
+     * once a pass, not once a draw (~20 ms of GPU time a frame on Adreno 740). */
+    def("PS3RECOMP_ENG_FEEDBACK_PER_PASS", "1");
+    /* ps3recomp pretends a camera is attached. With one, LBP writes its picture over the models of Sackboy and the
+     * Pod as soon as the Popit opens. */
+    def("PS3_CAMERA", "0");
+}
+
 #ifdef __ANDROID__
 static int lbp_main(int argc, char** argv)   /* SDL_main below runs it on a big-stack thread */
 #else
@@ -472,6 +516,8 @@ int main(int argc, char** argv)
 #endif
 
     printf("=== ps3recomp game runner ===\n");
+
+    lbp_defaults();
 
     /* Build extensions (port_extension.h): null unless one is registered. */
     if (auto prepare = port_extension()->prepare) prepare(argv[1]);
@@ -544,6 +590,7 @@ int main(int argc, char** argv)
 #include <SDL.h>
 #include <android/log.h>
 #include <pthread.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 static FILE* s_log;
@@ -584,39 +631,21 @@ int main(int, char**)
         pthread_t t; pthread_create(&t, NULL, lbp_log_pump, (void*)(intptr_t)fds[0]);
     }
 
-    /* The run_windows.sh set, plus fullscreen; overwrite=0 keeps anything already set. */
+    /* What only Android needs; the rest is in lbp_defaults. overwrite=0 keeps anything already set. */
     struct { const char* k; const char* sub; } dirs[] = {
         {"PS3_VFS_ROOT", "disc"}, {"PS3_HDD0_ROOT", "hdd0"}, {"PS3_HDD1_ROOT", "hdd1"}, {"PS3_DEV_FLASH", "dev_flash"}};
     for (auto& d : dirs) { snprintf(path, sizeof path, "%s/%s", base, d.sub); setenv(d.k, path, 0); }
-    setenv("PS3RECOMP_VK_WINDOW", "1", 0);
-    setenv("PS3RECOMP_VK_GUEST_PROGRAMS", "1", 0);
+    /* Shaders built once stay built: 11 s of the tutorial went into building them mid-game. */
+    snprintf(path, sizeof path, "%s/shaders", base); mkdir(path, 0700);
+    setenv("PS3RECOMP_SPIRV_CACHE", path, 0);
+    snprintf(path, sizeof path, "%s/shaders/pipelines.bin", base);
+    setenv("PS3RECOMP_VK_PIPELINE_CACHE", path, 0);
     setenv("PS3RECOMP_FULLSCREEN", "1", 0);
-    setenv("PS3_TITLE", "LittleBigPlanet", 0);
-    setenv("PS3_GAME_BOOT_PATCH", "1", 0);   /* the EBOOT is the 1.30 update's */
-    /* LBP's flips wait on label 0x41, which its vblank handler sets every 2nd vblank:
-     * honouring the acquire gives 30 fps; skipping it ran the intro movie at 2x. */
-    setenv("GCM_SEMA_ACQUIRE", "1", 0);
-    setenv("GCM_SEMA_ACQUIRE_MS", "2000", 0);
-    /* Unbatched, every draw is a submit plus a fence wait: ~1 ms each on Adreno, 400 ms a frame in level. */
-    setenv("VK_DRAW_BATCH", "1", 0);
-    /* LBP asks for 8 SPUs per job list (WWS job manager) and clears the count itself. Spending it on
-     * admission used it up before the list could run, and a slow idle probe found the work 50 ms later. */
-    setenv("SPURS_IDLE_PROBE", "0", 0);
-    /* A dispatch wakes only the worker it is for, not all five. */
-    setenv("PS3RECOMP_SPURS_WORKER_WAKE", "1", 0);
-    /* Every DMA command looked up its engine under one lock shared by all SPU threads: a tenth of their time. */
-    setenv("SPU_MFC_LOOKUP_CACHE", "1", 0);
-    /* Complete a flip when it executes, not on the next 60 Hz tick; label 0x41 still paces LBP to 30 fps. */
-    setenv("PS3RECOMP_GCM_FLIP_PACING", "adaptive", 0);
-    /* LBP stores the put word itself: wake the drawing thread on that store, or it finds the commands up to 4 ms later. */
-    setenv("PS3RECOMP_GCM_PPU_PUT_KICK", "1", 0);
-    /* Present without waiting for the GPU: the wait held up the drawing thread twice a frame. */
-    setenv("PS3RECOMP_VK_DIRECT_PRESENT", "1", 0);
-    /* LBP reads its 2560x720 depth in ~60 draws a frame, over depth an earlier pass laid down: convert it
-     * once a pass, not once a draw (~20 ms of GPU time a frame on Adreno 740). */
-    setenv("PS3RECOMP_ENG_FEEDBACK_PER_PASS", "1", 0);
     /* SPU floats run natively in the SPU's own rounding mode: same bits as the emulation, about a quarter less SPU time. */
     setenv("SPU_FLOAT_RZ", "1", 0);
+    /* LBP gives up on a TV video picture after 1000 sleeps of 30 us. The kernel makes each ~90 us, so a late frame
+     * cost 90 ms more, not 30. Not longer sleeps, and not zero ones: those have to give the core away. */
+    setenv("PS3RECOMP_USLEEP_SPIN_US", "31", 0);
     snprintf(path, sizeof path, "%s/env.txt", base);
     if (FILE* f = fopen(path, "r")) {   /* test switches (PAD_AUTOPRESS=1, ...) without a rebuild */
         char line[1024];
