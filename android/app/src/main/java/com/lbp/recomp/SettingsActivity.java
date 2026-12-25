@@ -40,12 +40,12 @@ public class SettingsActivity extends Activity {
         list.setPadding(gap, gap, gap, gap);
         text(list, "Picture", 24, Color.WHITE);
         CheckBox twice = new CheckBox(this);
-        twice.setText("Double resolution (2560 x 1440)");
+        twice.setText("Double resolution (1280 x 1440)");
         twice.setTextSize(16);
         twice.setChecked(settings.get(Key.LBP_RESOLUTION) == 2);
         twice.setOnCheckedChangeListener((box, on) -> change(Key.LBP_RESOLUTION, on ? 2 : 1));
         list.addView(twice);
-        text(list, "Sharper than the PS3, but warmer and maybe slower. If the game is still open, close it first.", 14, 0xFFE8DCC8);
+        text(list, "Sharper from top to bottom, not from side to side. Warmer and maybe slower. If the game is still open, close it first.", 14, 0xFFE8DCC8);
         text(list, "Touch controls", 24, Color.WHITE).setPadding(0, gap, 0, 0);
         RadioGroup modes = new RadioGroup(this);
         for (int mode : new int[] { 1, 2, 0 }) {

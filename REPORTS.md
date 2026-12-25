@@ -889,32 +889,40 @@ Not built: hiding single button groups and raising the lower buttons, which RACi
 
 ### Double resolution (2026-12-25) - built, tested on the PC and the Thor
 
-Settings has a "Picture" part with one choice: normal (1280 x 720, as on the PS3) or double (2560 x 1440). It is off by default and is used the next time the game starts; the screen says to close a game that is still open first, because Play goes back to it.
+Settings has a "Picture" part with one choice: normal (1280 x 720, as on the PS3) or double (1280 x 1440). It is off by default and is used the next time the game starts; the screen says to close a game that is still open first, because Play goes back to it.
 
 - **How:** the engine keeps thinking in the game's sizes. Only the Vulkan layer makes every picture it draws into twice as large each way, and scales drawing areas, clears and copies to match. After RACiT's `RACACIT_RES_SCALE` (MIT); here `PS3RECOMP_VK_RES_SCALE`, which the app sets from `LBP_RESOLUTION` in `settings.txt`.
+- **Why 1280 and not 2560 wide:** the engine draws 2560 x 1440, but the game's own last step rounds every picture to 1280 columns. Measured on a picture from the Thor: the two columns inside one game pixel are identical, the two rows are not. So double is sharper from top to bottom only. An earlier version of this report and of the settings screen said 2560 x 1440; that was wrong.
 - **Why no 75 % or 150 %:** LBP keeps two samples per pixel side by side in one wide picture, draws glass into one of them, and reads "the other one" a fixed step aside. At 50, 75 and 150 % that step hits the wrong sample: stripes on the pod's windows (seen on the PC). Whole factors work, so the engine takes nothing else (1 to 4).
 
-| First Steps on the Thor, on battery, stock clocks | Normal | Double |
+| First Steps on the Thor, stock clocks, with the glass fix below | Normal | Double |
 |---|---|---|
-| Speed, standing | 30.0 fps | 30.0 fps |
-| Speed, walking to the King | 30.0 fps | 26.1-28.6 fps |
-| GPU clock and load | 401 MHz, 49-53 % | 680 MHz (its maximum), 78-79 % |
-| Power, standing / walking | 5.8 / 7.8 W | 8.7 / 11.0 W |
-| Hottest sensor, standing / walking | 82 / 89 C | 94 / 98 C |
+| Speed, standing | 30.0 fps | 29.9-30.0 fps |
+| Speed, walking to the King | 29.9-30.0 fps | 25.2-30.0 fps |
+| GPU clock and load | 401 MHz, 51-55 % | 680 MHz (its maximum), 79-86 % |
+| Power, standing / walking | 6.2 / 8.6 W | 10.3 / 9.8 W |
+| Hottest sensor, standing / walking | 87 / 93 C | 95 / 94 C |
+| Longest stop, at the start of the level | 0.4 s | 0.5 s |
 
-One run each, double after normal, so part of its heat may be left over from the first run. The first start at double had a 2.2 s stop while its shaders were built. So double is for stronger devices; on the Thor normal stays the right choice.
+One run each, double after normal, so part of its heat may be left over from the first run. The first start at double stops for about 2 s while its shaders are built. So double is for stronger devices; on the Thor normal stays the right choice.
+
+**The pod's glass was wrong, at normal size too.** This report first said "same picture, sharper" at double. Pictures from the Thor showed that the reflection in the pod's windows differed between the sizes.
+
+- **Cause:** the game marks its glass with stencil 1 and reads that mark back as the blue byte of the depth picture, to step half a sample aside to the glass's own direction. The engine always gave 0 there. So at normal size the glass mixed its own direction with that of what is behind it: a reflection in shards, at half its distance. At double it looked right only by luck.
+- **Fix:** the depth picture now carries the stencil, it is made again after a draw or a clear that changes only the stencil, and the pixel position at 2 to 4 times the size is counted from the middle of the game's pixel.
+- **Result on the Thor:** the reflection is whole and in the same place at both sizes.
+- **Left as it is:** the fallback through guest memory and the Metal backend still give 0. LBP on the Thor uses neither for this.
 
 | Check | Result |
 |---|---|
 | ps3recomp's shader test, with new cases | 131 of 131 |
 | Its drawing test, now also at 2 and 3 times the size: pixels written, cleared, copied and read back, and a rectangle that must land in the right place | pass; it fails when the scaling of the viewport or the scissor is taken out |
-| Its engine test, both modes | pass |
-| Pod, story map, First Steps at double, PC and Thor | same picture, sharper |
+| The same test: stencil 1 and 7 read back from the depth picture | failed before the fix, passes now |
+| Its engine test, both modes, with new cases for stencil-only draws and clears | the new cases failed before the fix, all pass now |
+| Pod, story map and the start of First Steps on the Thor, normal and double | looked at side by side: same picture, glass included |
 | `settings.txt` test | 12 of 12 |
 | Save and `env.txt` on the Thor | checksums unchanged |
 
-A reviewer read the engine and app code and found no defects.
-
-The whole-factors-only version came after the Thor runs above. It passes the same tests, a second review found no defects and the app builds, but it has not run on the Thor yet.
+A reviewer read the glass fix and found that a change of only the stencil was missed; that is fixed and tested. The speed runs used the final engine code; after them only the text of the setting changed.
 
 Not checked: later levels, the Popit and stickers at double resolution, and other devices.
