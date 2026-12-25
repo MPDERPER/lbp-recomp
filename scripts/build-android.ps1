@@ -52,7 +52,7 @@ else {
     if ($LASTEXITCODE -ne 0) { Stop-Build 'patches\ps3recomp-lbp.patch neither applies nor is applied' }
 }
 # RACiT's flag set. -O1 for the huge lifted PPU TUs as on Windows; the SPU sources set -O2 themselves.
-$Flags = '-march=armv8-a -moutline-atomics -fomit-frame-pointer -fno-math-errno -fno-stack-protector -Wno-error=date-time'
+$Flags = '-march=armv8.2-a+fp16+dotprod+rcpc -fomit-frame-pointer -fno-math-errno -fno-stack-protector -Wno-error=date-time'
 Invoke-Logged 'run\game-android-config.log' (@($Cmake, '-S', 'game', '-B', 'game\build-android') + $Common +
     @('-DPS3RECOMP_RSX_VULKAN=ON', '-DPS3RECOMP_BUILD_TESTS=OFF',
       '-DPS3RECOMP_VULKAN_INCLUDE_DIR=C:/lbp/tools/Vulkan-Headers/include',

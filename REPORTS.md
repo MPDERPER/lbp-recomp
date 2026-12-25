@@ -670,7 +670,7 @@ On 2026-12-24/25, on the Thor, scripted buttons, stock clocks:
 - With that build: the tutorial up to and including the Popit part looked right in 28 pictures (single pictures could not show the flicker below), 29.8-30.0 fps from 81 to 243 s, graphics chip 32-37 % busy at 401 MHz (33-38 % before). The end of the tutorial and the Pod are right too, windows see-through, 29.5-30.0 fps with a picture every 5 s. The Pod's first visit ever, with its shaders still to build, stopped for 766 ms.
 - An independent review of the evening's commit found no fault in the picture or the timing. Fixed from it: the test for rectangle clears never ran the batched path the game uses; the saved shader file was rewritten 22 times a run with nothing new in it. The review's last step, a second reviewer trying to refute the findings, was not run.
 
-Still open: about 2 s at the level start on the very first start, most of it the graphics driver. Later starts can still meet a few new ones there: while a level loads, the game draws with placeholder textures without gamma, and gamma is part of the shader text, so the mix depends on timing (14 of 95 pixel shaders differ only in that). 172 ms around the first picture of the Pod (242-261 ms before; one run). `PS3RECOMP_USLEEP_SPIN_US` also makes the 10 us waits for jobs spin, about 1.7 ms of one core a frame: to be looked at with the heat.
+Still open: about 2 s at the level start on the very first start, most of it the graphics driver. Later starts can still meet a few new ones there: while a level loads, the game draws with placeholder textures without gamma, and gamma is part of the shader text, so the mix depends on timing (14 of 95 pixel shaders differ only in that). 172 ms around the first picture of the Pod (242-261 ms before; one run). `PS3RECOMP_USLEEP_SPIN_US` also made the 10 us waits for jobs spin, about 1.7 ms of one core a frame (they sleep since the heat round below).
 
 Flicker, 2026-12-25. The user played the level by hand on the Thor and recorded it: 29.7-30.0 fps, but textures flickered. "Looked right in 28 pictures" above missed that. There were three faults, each measured before and after with the same scripted run:
 
@@ -690,3 +690,32 @@ Flicker, 2026-12-25. The user played the level by hand on the Thor and recorded 
 Known and left open: the smoke. The game's SPUs calculate it from two 128x72 pictures that the graphics chip draws, of what stands in the way and of what moves, and we do not hand those back: the SPUs read zeros (logged: no writes, about 20 MB/s of reads in that memory). Handing them back works, on the PC and the Thor, but waiting for the graphics chip costs 4-9 ms of every frame on the Thor: 27.1-29.3 fps in most of the level instead of 29.2-30.0. In the tutorial the result is used three times in a run, about 4 s each, and in the recordings of those moments no smoke can be seen, with or without the fix. So it is not in the app. Levels with visible smoke or fire need it, copied one frame late without waiting. Not compared with a real PS3.
 
 Not checked: sound by ear in these runs, the fixes played by hand.
+
+### Heat and CPU load (2026-12-25) - Thor 3.2 -> 2.0 cores busy, about 91 -> 74 C at the hottest sensor
+
+The CPU was never at 100 %. In the introduction level the whole chip was 53-57 % busy and the graphics chip 32 %. The rings on the Thor's second screen show clock speed, not load. The CPU clocks on this Thor stay high even with no game running (2.7 GHz on the middle cores, which can go down to 0.5): something in the device's own settings holds them there. That is not ours to change; everything below was measured with it.
+
+Same scripted run, power taken from the battery (the USB cable feeds a part that is not in these numbers, so the difference counts, not the absolute value):
+
+| Introduction level, 30 fps | battery power | cores the game keeps busy | hottest sensor at the end |
+|---|---|---|---|
+| before, 60 s | 6.15 W | 3.14 | 87 C |
+| + no smoke calculation when there is no smoke, fewer wake-ups, no debug log | 4.30 and 4.36 W | 2.31 | 77 and 75 C |
+| + vector maths with NEON, newer ARM instructions, thread variables looked up once per run | 3.83 W | 2.20 | 72 C |
+| + small ones: job waits sleep, no double barrier, smaller tables | 3.88 W | 2.16 | 73 C |
+| before, the whole level (215 s) | 7.03 W | 3.35 | 80-96, on average 91 C |
+| after, the whole level (215 s) | 4.37 W | 2.21 | 64-87, on average 74 C |
+
+One run each, except where two numbers stand; start temperatures differed by up to 17 C, the older build started warmer. In the calm part of the level (100-118 s) the load is 1.90 cores, 3.19 before.
+
+- The smoke was the largest single cost: 75 SPU jobs in every frame, also with no smoke anywhere. The game asks itself "is smoke on?" (`func_0019198C`) and has a complete way to skip it. `lbp_smoke_on` in `game/main.cpp` now answers no after 30 frames without a dissolving object, a waiting puff or a cell to draw, and yes again at once. The log says `[smoke] on` and `off`; it came on 3 times in the tutorial, as the measurements before said it should.
+- The thread that hands out SPU jobs was woken for every finished job, also when nothing could start. It is woken now only when a free SPU can start something. `test_spurs_ready_count.c` covers the rule.
+- vperm, the float adds and multiplies and the float compares ran byte by byte. The NEON versions give the same bits in 2 million random and special cases on the Thor (`test_vmx_neon.cpp`; it fails on a version with one wrong sign of zero).
+- The app is built for ARMv8.2 with fp16, dotprod and rcpc now (the brief's option). Phones without them, roughly before Snapdragon 855, stop with an illegal instruction. The launcher has to check this and say so.
+- An independent review of the change found no hang and no picture fault. Fixed from it: two reads of the processor's own counter may swap, which could have given an SPU a random time; the counter also runs on while the device sleeps, which is left as it is.
+
+Picture and speed with this build: the whole tutorial and the Pod recorded, 72 pictures looked at, all right; 30.0 fps in nearly every 10 s block, 28.5 at the level start (207 ms) and 28.7 at the Pod (386 ms, 215 ms in the run before). The flicker script points at 43 places, 40 before, normal movement when last looked at one by one.
+
+One run in between was slow, 26-28 fps with 2.7 cores busy, just after somebody touched the second screen; two more runs directly after each other, without cooling, were at 30 fps again. Cause unknown.
+
+Not checked: smoke that can really be seen (none in the tutorial), other levels, playing by hand, the Windows version of this change (its changed parts compile, the full build was still running), battery life on its own without the cable.

@@ -17,7 +17,7 @@ The live bars are on the [milestones page](https://github.com/MPDERPER/lbp-recom
 | 4 | Settings, resolution scale, a launcher that imports a dump, stable saves | `░░░░░░░░░░` 0 of 4 |
 | — | Contributor setup: a clone that builds on any PC; fixes sent upstream | `░░░░░░░░░░` 0 of 2 |
 
-**Where it stands (2026-12-25):** on the AYN Thor the introduction level runs at the game's own 30 fps and can be finished, the Pod opens, and the first story level, First Steps, runs at about 27 fps, all at stock clocks. An earlier version of this line said the picture was correct; it was not (missing stickers, opaque Pod windows, a broken Sackboy with the Popit open). Fixes for these are in the app's code now, tested on the Thor and on Windows, see the end of [`REPORTS.md`](REPORTS.md). Nobody has played First Steps to its end yet. Flickering stickers in the introduction level are fixed too; smoke is still calculated from empty pictures, which shows nowhere in this level as far as we can see. Windows runs the introduction level at about 30 fps, up to and including the Popit part; the fix for boots that quit while loading has not been tested there separately ([#7](https://github.com/MPDERPER/lbp-recomp/issues/7)). Touch controls are not built yet, and phones and later levels are untested.
+**Where it stands (2026-12-25):** on the AYN Thor the introduction level runs at the game's own 30 fps and can be finished, the Pod opens, and the first story level, First Steps, runs at about 27 fps, all at stock clocks. An earlier version of this line said the picture was correct; it was not (missing stickers, opaque Pod windows, a broken Sackboy with the Popit open). Fixes for these are in the app's code now, tested on the Thor and on Windows, see the end of [`REPORTS.md`](REPORTS.md). Nobody has played First Steps to its end yet. Flickering stickers in the introduction level are fixed too; smoke is still calculated from empty pictures, which shows nowhere in this level as far as we can see. The app needs more than a third less battery power in this level than the day before and the chip stays clearly cooler. Windows runs the introduction level at about 30 fps, up to and including the Popit part; the fix for boots that quit while loading has not been tested there separately ([#7](https://github.com/MPDERPER/lbp-recomp/issues/7)). Touch controls are not built yet, and phones and later levels are untested.
 
 ## How it works
 
@@ -51,7 +51,7 @@ bash scripts/run_windows.sh 300
 For Android, continue with:
 1. `scripts/setup_toolchains.sh`.
 2. `powershell -File scripts/sdk_packages.ps1`. Running it accepts Google's Android SDK terms, so read them first.
-3. `powershell -File scripts/build-android.ps1`.
+3. `powershell -File scripts/build-android.ps1`. The app needs an ARMv8.2 phone with dotprod and rcpc, roughly Snapdragon 855 or newer.
 4. `adb install -r` the APK and launch it once.
 5. `scripts/push_android.sh`, then `scripts/run_android.sh`.
 

@@ -239,6 +239,49 @@ static DWORD WINAPI vblank_clock(LPVOID)
     }
 }
 
+/* LBP calculates its smoke on the SPUs every frame, 75 jobs, also when there is none. func_0019198C is the game's own
+ * "is smoke on?"; on a no it skips the jobs, their two pictures, the labels and the draws. Say no while no object is
+ * dissolving into smoke, no puff waits and the SPUs' last lists of cells to draw are empty.
+ * shortcut: fire and gas emit through a picture the SPUs read as zeros today; when that picture is handed back they must wake this too. */
+static bool smoke_needed()
+{
+    static int idle = 0;                              /* frames in a row with nothing to see */
+    uint32_t plane[3];
+    bool busy = vm_read32(0x00881C40) < 128;          /* an object dissolves into smoke, 128 frames */
+    for (uint32_t p = 0; p < 3; p++) {
+        plane[p] = vm_read32(0x00912990 + 4 * p);
+        if (!plane[p]) return true;
+        if (vm_read32(plane[p] + 0x300 + vm_read32(plane[p] + 0x7E00) * 0x2900 + 0x28C0)) busy = true;   /* puffs waiting */
+        for (uint32_t arg = 0x38; arg <= 0x3C; arg += 4) {
+            const uint32_t cells = vm_read32(0x009129D0 + 0x60 * p + arg);   /* 1472 16-bit indices, all 0xFFFF = no smoke */
+            if (!cells) busy = true;
+            for (uint32_t i = 0; i < 2944 && !busy; i += 8) busy = vm_read64(cells + i) != ~0ull;
+        }
+    }
+    if (busy) {
+        if (idle >= 30) {
+            for (uint32_t p : plane) vm_write32(p + 0x8050, 0);   /* the game's "first run": no scroll from the old camera */
+            fprintf(stderr, "[smoke] on\n");
+        }
+        idle = 0;
+    } else if (idle < 30 && ++idle == 30) {
+        fprintf(stderr, "[smoke] off\n");
+    }
+    return idle < 30;
+}
+
+/* Called in place of func_0019198C, see CMakeLists.txt. */
+void lbp_smoke_on(ppu_context* ctx)
+{
+    static bool run = true;
+    const uint32_t from = (uint32_t)ctx->lr;
+    func_0019198C(ctx);
+    if (!(uint8_t)ctx->gpr[3]) return;
+    if (from == 0x0019D640) run = smoke_needed();      /* once a frame, before the jobs are built */
+    /* The other two callers (0x0019BF54, 0x0019BF74) start and draw the dissolving: leave them alone. */
+    if (!run && (from == 0x0019D640 || from == 0x0019B034)) ctx->gpr[3] = 0;
+}
+
 static DWORD WINAPI frame_clock(LPVOID)
 {
 #ifdef __ANDROID__
@@ -648,9 +691,12 @@ int main(int, char**)
     /* SPU floats run natively in the SPU's own rounding mode: same bits as the emulation, about a quarter less SPU time. */
     setenv("SPU_FLOAT_RZ", "1", 0);
     /* LBP gives up on a TV video picture after 1000 sleeps of 30 us. The kernel makes each ~90 us, so a late frame
-     * cost 90 ms more, not 30. Not longer sleeps, and not zero ones: those have to give the core away.
-     * shortcut: the 10 us waits for jobs spin too, ~1.7 ms a frame; look at it again with the heat. */
+     * cost 90 ms more, not 30. Not longer sleeps, and not zero or 10 us ones (waits for SPU jobs): those have to
+     * give the core away. */
     setenv("PS3RECOMP_USLEEP_SPIN_US", "31", 0);
+    setenv("PS3RECOMP_USLEEP_SPIN_MIN_US", "20", 0);
+    /* Our log is a pipe, which the runtime reads as "someone captures this": 550 lines a second. */
+    setenv("PS3_VERBOSE", "0", 0);
     snprintf(path, sizeof path, "%s/env.txt", base);
     if (FILE* f = fopen(path, "r")) {   /* test switches (PAD_AUTOPRESS=1, ...) without a rebuild */
         char line[1024];

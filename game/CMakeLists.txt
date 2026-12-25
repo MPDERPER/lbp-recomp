@@ -327,6 +327,15 @@ else()
         COMPILE_OPTIONS "-w;-ffp-contract=off")
 endif()
 
+# LBP: the frame function asks lbp_smoke_on (main.cpp) instead of func_0019198C whether the smoke is on.
+file(STRINGS "${RECOMP_DIR}/ppu_recomp_003.cpp" SMOKE_CALLS REGEX "func_0019198C\\(ctx\\)")
+list(LENGTH SMOKE_CALLS SMOKE_CALLS)
+if(NOT SMOKE_CALLS EQUAL 4)
+    message(FATAL_ERROR "ppu_recomp_003.cpp has ${SMOKE_CALLS} calls of func_0019198C, not 4: a new lift moved them")
+endif()
+set_source_files_properties("${RECOMP_DIR}/ppu_recomp_003.cpp" PROPERTIES
+    COMPILE_DEFINITIONS "func_0019198C=lbp_smoke_on")
+
 # ---------------------------------------------------------------------------
 # Build extensions (optional; see cmake/PortExtensions.cmake)
 # ---------------------------------------------------------------------------
