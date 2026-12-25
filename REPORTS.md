@@ -945,7 +945,7 @@ The game keeps its save in the app's own folder. Android keeps that through an u
 | "Put a copy back" in the real app, then Play | the game reads that save and opens the Pod |
 | The owner's save and `env.txt` afterwards | checksums unchanged |
 
-Two reviewers found nine problems, all fixed before these last runs of the real game. A third look found one more: after a change of time zone the same save got a second copy. That one-line fix is built and passes the PC tests, which do not cover that line; it has not run on the Thor yet. The ones that mattered most: with a wrong clock the newest copy could have been the one thrown away, and Play during a restore could have mixed two saves.
+Two reviewers found nine problems, all fixed before these last runs of the real game. A third look found one more: after a change of time zone the same save got a second copy. That one-line fix is on the Thor too: opened twice, the launcher made one copy of a changed save and no second one. The change of time zone itself was not tried. The ones that mattered most: with a wrong clock the newest copy could have been the one thrown away, and Play during a restore could have mixed two saves.
 
 Limits: swiping the game away within about two seconds of leaving it means no copy until the launcher is opened again. Eight copies are eight changed saves, not eight days. After a new installation Android hides the older copies from the app itself, so they are never deleted automatically and only the file picker shows them. The offline trophy list (`gamedata/trophies`) is not in the copy. Not checked: another device, Android versions other than 13, and a real power cut.
 
