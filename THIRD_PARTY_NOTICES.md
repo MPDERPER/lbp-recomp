@@ -39,7 +39,7 @@ https://github.com/HighDrexler/RACiT. Covers:
 - `scripts/lift_policy_modules.py` (adapted) and `scripts/lift_overlays.py` (portions);
 - `android/app/src/main/java/com/lbp/recomp/TouchLayout.java` and `TouchPad.java`: the on-screen pad's layout, sizes, colours and stick feel, rewritten in Java from `libs/input/touch_controls.c` in its Android patch;
 - `android/app/src/main/java/com/lbp/recomp/IsoImage.java`: the disc image reader, copied; only the package name changed;
-- modelled on RACiT, without copying beyond a few lines: `scripts/build-android.ps1`, the Android entry in `game/main.cpp`, the import of the player's own copy (`GameImport.java`, `LauncherActivity.java`), and the swapchain change in the patch.
+- modelled on RACiT, without copying beyond a few lines: `scripts/build-android.ps1`, the Android entry in `game/main.cpp`, the import of the player's own copy (`GameImport.java`, `LauncherActivity.java`), the settings file (`Settings.java`), and the swapchain change and the internal resolution in the patch.
 
 ```
 MIT License

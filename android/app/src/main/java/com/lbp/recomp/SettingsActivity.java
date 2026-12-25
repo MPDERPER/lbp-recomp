@@ -7,6 +7,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.LinearLayout;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
@@ -19,7 +20,7 @@ import com.lbp.recomp.Settings.Key;
 
 import java.io.IOException;
 
-/** The touch controls' settings, with the pad beside them as the game will draw it. Every change is saved at once: the game may be on the other screen. */
+/** The resolution, and the touch controls' settings with the pad beside them as the game will draw it. Every change is saved at once: the game may be on the other screen. */
 public class SettingsActivity extends Activity {
     private static final String[] MODES = { "Off", "Automatic", "Always" };     // by the value of LBP_TOUCH
 
@@ -37,7 +38,15 @@ public class SettingsActivity extends Activity {
         LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
         list.setPadding(gap, gap, gap, gap);
-        text(list, "Touch controls", 24, Color.WHITE);
+        text(list, "Picture", 24, Color.WHITE);
+        CheckBox twice = new CheckBox(this);
+        twice.setText("Double resolution (2560 x 1440)");
+        twice.setTextSize(16);
+        twice.setChecked(settings.get(Key.LBP_RESOLUTION) == 2);
+        twice.setOnCheckedChangeListener((box, on) -> change(Key.LBP_RESOLUTION, on ? 2 : 1));
+        list.addView(twice);
+        text(list, "Sharper than the PS3, but warmer and maybe slower. Used the next time the game starts.", 14, 0xFFE8DCC8);
+        text(list, "Touch controls", 24, Color.WHITE).setPadding(0, gap, 0, 0);
         RadioGroup modes = new RadioGroup(this);
         for (int mode : new int[] { 1, 2, 0 }) {
             RadioButton b = new RadioButton(this);
@@ -71,7 +80,7 @@ public class SettingsActivity extends Activity {
         page.addView(left, new LinearLayout.LayoutParams(0, -1, 1));
         page.addView(new Screen(), new LinearLayout.LayoutParams(0, -1, 1));
         setContentView(page);
-        modes.requestFocus();
+        twice.requestFocus();
     }
 
     private TextView text(LinearLayout list, String words, int size, int color) {

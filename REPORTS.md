@@ -886,3 +886,33 @@ Two reviewers read the code; their six findings are fixed:
 The second-screen, 4:3 and large-text cases are fixed from reading and, for the pad, by test; they were not seen on a device.
 
 Not built: hiding single button groups and raising the lower buttons, which RACiT has. Not checked: another device, a small phone screen, and playing a level with a changed size.
+
+### Double resolution (2026-12-25) - built, tested on the PC and the Thor
+
+Settings has a "Picture" part with one choice: normal (1280 x 720, as on the PS3) or double (2560 x 1440). It is off by default and is used the next time the game starts.
+
+- **How:** the engine keeps thinking in the game's sizes. Only the Vulkan layer makes every picture it draws into twice as large each way, and scales drawing areas, clears and copies to match. After RACiT's `RACACIT_RES_SCALE` (MIT); here `PS3RECOMP_VK_RES_SCALE`, which the app sets from `LBP_RESOLUTION` in `settings.txt`.
+- **Why no 75 % or 150 %:** LBP keeps two samples per pixel side by side in one wide picture, draws glass into one of them, and reads "the other one" a fixed step aside. At 50, 75 and 150 % that step hits the wrong sample: stripes on the pod's windows (seen on the PC). Whole factors work.
+
+| First Steps on the Thor, on battery, stock clocks | Normal | Double |
+|---|---|---|
+| Speed, standing | 30.0 fps | 30.0 fps |
+| Speed, walking to the King | 30.0 fps | 26.1-28.6 fps |
+| GPU clock and load | 401 MHz, 49-53 % | 680 MHz (its maximum), 78-79 % |
+| Power, standing / walking | 5.8 / 7.8 W | 8.7 / 11.0 W |
+| Hottest sensor, standing / walking | 82 / 89 C | 94 / 98 C |
+
+One run each, double after normal, so part of its heat may be left over from the first run. The first start at double had a 2.2 s stop while its shaders were built. So double is for stronger devices; on the Thor normal stays the right choice.
+
+| Check | Result |
+|---|---|
+| ps3recomp's shader test, with new cases | 131 of 131 |
+| Its drawing test, now also at 0.5, 1.5 and 2 times the size: pixels written, cleared, copied and read back | pass |
+| Its engine test, both modes | pass |
+| Pod, story map, First Steps at double, PC and Thor | same picture, sharper |
+| `settings.txt` test | 12 of 12 |
+| Save and `env.txt` on the Thor | checksums unchanged |
+
+A reviewer read the engine and app code and found no defects.
+
+Not checked: later levels, the Popit and stickers at double resolution, and other devices.

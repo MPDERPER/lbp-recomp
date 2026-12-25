@@ -18,6 +18,7 @@ import java.util.Map;
 final class Settings {
     /** The names are the ones in the file. */
     enum Key {
+        LBP_RESOLUTION(1, 1, 2),        // times the PS3's 1280x720, whole numbers only; the game reads it when it starts
         LBP_TOUCH(1, 0, 2),             // on-screen pad: 0 off, 1 while no controller is connected, 2 always
         LBP_TOUCH_SIZE(100, 70, 130),   // percent
         LBP_TOUCH_OPACITY(100, 20, 100),
