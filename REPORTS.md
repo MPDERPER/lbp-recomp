@@ -988,7 +988,7 @@ Two reviewers and a checker found ten separate problems, all fixed. The ones tha
 
 Not checked: a real phone or tablet, Android versions other than 13, a screen reader, and the frame rate again (the game's own code did not change; the app is now marked as a game for Android).
 
-### Six resolutions, and Settings in paper (2026-12-25) - built, sizes NOT tested
+### Six resolutions, and Settings in paper (2026-12-25) - built, tested on the Thor
 
 Settings now offers 0.5x, 0.75x, 1x, 1.25x, 1.5x and 2x: 360, 540, 720, 900, 1080 and 1440 rows. The picture is always 1280 wide. 1x stays the normal choice.
 
@@ -997,4 +997,27 @@ Settings now offers 0.5x, 0.75x, 1x, 1.25x, 1.5x and 2x: 360, 540, 720, 900, 108
 - **How:** `PS3RECOMP_VK_RES_SCALE` takes 0.5 to 4 in steps of a quarter. The picture is still shown in 16:9. `settings.txt` holds a percentage (`LBP_RESOLUTION=150`); an older `2` still means double.
 - **Settings has the launcher's look:** the choices and sliders are paper too. The chosen one is coloured, the others are cream. Seen once on the Thor with a touch; not tried with a controller or on a small screen.
 
-**Not tested, by the owner's choice:** no size was run, on the PC or on the Thor, and that includes 1x with this code. The drawing test and the shader test were adapted to the new sizes but not run; neither was the `settings.txt` test. Look first at: the pod's windows, shadows (coarser below 1x), stickers (their sheet gets fewer rows below 1x) and the speed at each size.
+| Check | Result |
+|---|---|
+| Drawing test on the Thor at 0.5, 0.75, 1.25, 1.5 and 2: pixels written, cleared, copied, read back, and a rectangle in the right place | pass |
+| Shader test, `settings.txt` test | 131 of 131, 13 of 13 |
+| The Pod on the Thor at all six sizes | 30 fps at each; window reflections whole, no stripes |
+
+Not checked at the new sizes: levels, shadows, stickers, power and heat. Settings with a controller or on a small screen.
+
+### Version 0.1.0 (2026-12-25) - built, for the public playtest
+
+- The app is called **LBP Recomp**, has its own icon (drawn for it, nothing from the game) and shows its version in About. It is a release build, so no longer open to a debugger.
+- **Signed with the build PC's own debug key**, so it installs over the test versions and keeps the save. The same key is needed for every later version: without it players would have to remove the app first.
+- README: what works, what you need, how to install, settings and help. A form for bug reports.
+- **Left out:** choosing your own graphics driver.
+
+| Check on the Thor | Result |
+|---|---|
+| Installed over the version before | menu, save and settings are still there |
+| Play at 1x: intro, title, Pod | right picture, 30 fps |
+| `scripts/test_touch.sh`, `scripts/test_import.sh` | pass (1261, 13, 184 and 44 checks) |
+| The whole history: game data, personal data | none found |
+| The owner's save and `env.txt` afterwards | checksums unchanged |
+
+Not checked with this exact build: a first start with a new import (that code did not change since its own test), levels, and every other device.

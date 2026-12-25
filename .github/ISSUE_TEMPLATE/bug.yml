@@ -1,0 +1,18 @@
+name: Something goes wrong in the game or the app
+description: Crashes, wrong pictures, slow parts, trouble with the import
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Please never attach or link game files, and don't ask where to get them. Those issues are closed.
+  - type: input
+    attributes: { label: Device and Android version, placeholder: AYN Thor, Android 13 }
+    validations: { required: true }
+  - type: input
+    attributes: { label: Version of the app, description: It is at the top of About., placeholder: 0.1.0 }
+    validations: { required: true }
+  - type: dropdown
+    attributes: { label: Resolution in Settings, options: [0.5x, 0.75x, 1x (normal), 1.25x, 1.5x, 2x] }
+  - type: textarea
+    attributes: { label: What happened, description: "Where in the game, what you did, what you saw. Does it happen every time? If the import stopped, copy its message." }
+    validations: { required: true }

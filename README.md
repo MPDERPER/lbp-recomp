@@ -1,8 +1,54 @@
 # lbp-recomp
 
-A static recompilation of **LittleBigPlanet Game of the Year Edition** (PS3, North America disc `BCUS98208`, update 1.30) into native Windows and Android (arm64, Vulkan) programs. It is built on [ps3recomp](https://github.com/sp00nznet/ps3recomp) and modelled on [RACiT](https://github.com/HighDrexler/RACiT).
+**LittleBigPlanet Game of the Year Edition** (PS3) as a native Android app: a static recompilation with Vulkan graphics, controller and touch controls, and a launcher that sets everything up from your own disc copy. No emulator and no PC program needed to play. It is built on [ps3recomp](https://github.com/sp00nznet/ps3recomp) and modelled on [RACiT](https://github.com/HighDrexler/RACiT).
 
 > **No game files are included, and none will be.** You need your own copy of the game, dumped from your own disc. This project is unofficial and not affiliated with Sony Interactive Entertainment or Media Molecule. LittleBigPlanet is their trademark.
+
+**[Download the latest version](https://github.com/MPDERPER/lbp-recomp/releases/latest)** (an APK for Android)
+
+## This is an early test version
+
+0.1.0 was tested on **one device, the AYN Thor** (Android 13). Yours may behave differently; please [tell us](https://github.com/MPDERPER/lbp-recomp/issues/new/choose).
+
+| Part of the game | State |
+|---|---|
+| Introduction level | can be finished, at the game's own 30 fps on the Thor |
+| Pod and story map | work, 30 fps on the Thor |
+| First Steps (first story level) | its first part runs at 28-30 fps on the Thor; not played to its end yet |
+| All later levels, Create mode | not tested |
+| Online: community levels, playing together | off, and there are no plans for it |
+| Typing text with a keyboard | does not work |
+
+## What you need
+
+- **An Android device** with Android 10 or newer, a 64-bit ARMv8.2 processor (roughly a Snapdragon 855 or newer) and Vulkan. The app tells you if the processor is too old.
+- **Your own disc copy** of the US *Game of the Year Edition*, disc number **`BCUS98208`**. Other versions, such as the European ones, `BCUS98148` (the first US release) or a digital copy, do not work. The copy must be **decrypted**: one `.iso`, or the folder `PS3_GAME`. Please don't ask where to get one.
+- **About 8.5 GB of free space** in the device's own storage, besides your disc copy. The copy can be on a memory card or a USB stick, and you can delete it afterwards.
+- **Internet, once**, for the game's official update (0.4 GB, from Sony). After that the game is offline.
+
+## Install and play
+
+1. Download `LBP-Recomp-0.1.0.apk` from the [release page](https://github.com/MPDERPER/lbp-recomp/releases/latest) and open it on your device. Android asks you to allow installing apps from your browser or file manager. Play Protect may warn that it does not know the app.
+2. Put your disc copy in a new folder on the device, a memory card or a USB stick.
+3. Open **LBP Recomp**, tap **Choose folder** and pick that folder.
+4. Wait for the copy. The app checks every file, gets update 1.30 from Sony and unpacks it. If it stops, choose the folder again: it goes on where it was.
+5. Tap **Play**. The first start pauses now and then while your device prepares its graphics; the next ones are smoother.
+
+## Settings
+
+| Setting | Choices | What it does |
+|---|---|---|
+| Picture | 0.5x, 0.75x, **1x**, 1.25x, 1.5x, 2x | The picture's height, from 360 to 1440 rows; it is always 1280 wide. Higher is sharper, but warmer and maybe slower. Close the game first. |
+| Touch controls | **Automatic**, Always, Off | Automatic hides them while a controller is connected. |
+| Size, Visibility, Toward the middle | sliders | How the touch buttons look and where they sit. |
+
+**Your saves** are copied to `Documents/LittleBigPlanet` each time you leave the game; the newest eight are kept. **Saves** in the menu can put one back, also after you removed the app.
+
+## When something goes wrong
+
+- **Slow, or too warm:** choose 0.75x or 0.5x.
+- **"Needs BCUS98208", "still encrypted" or "not the same as the original":** the app names the file. It needs an unchanged, decrypted copy of that exact disc.
+- **Anything else:** [open an issue](https://github.com/MPDERPER/lbp-recomp/issues/new/choose) with your device, its Android version and what you saw. Reports from other devices help most now, also when everything works.
 
 ## Progress
 
@@ -15,10 +61,8 @@ The live bars are on the [milestones page](https://github.com/MPDERPER/lbp-recom
 | 2 | First boot: Windows Vulkan build draws the first screen | `██████████` done |
 | 3 | Android APK on the AYN Thor, then past "Loading…" to a story level | `██████████` done |
 | 4 | Settings, six resolutions, a launcher that imports a dump, saves that outlive the app | `██████████` done |
-| — | Public playtest: phones and other handhelds, once 0.1.0 is released | `░░░░░░░░░░` 0 of 1 |
+| — | Public playtest of 0.1.0: phones and other handhelds | `░░░░░░░░░░` 0 of 1 |
 | — | Contributor setup: a clone that builds on any PC; fixes sent upstream | `░░░░░░░░░░` 0 of 2 |
-
-**Where it stands (2026-12-25):** on the AYN Thor the introduction level runs at the game's own 30 fps and can be finished, the Pod opens, and the first story level, First Steps, runs at 28-30 fps as far as it was tried (its first part), all at stock clocks. An earlier version of this line said the picture was correct; it was not (missing stickers, opaque Pod windows, a broken Sackboy with the Popit open). Fixes for these are in the app's code now, tested on the Thor and on Windows, see the end of [`REPORTS.md`](REPORTS.md). Nobody has played First Steps to its end yet. Flickering stickers in the introduction level are fixed too; smoke is still calculated from empty pictures, which shows nowhere in this level as far as we can see. The app needs more than a third less battery power in this level than the day before and the chip stays clearly cooler. Windows runs the introduction level at about 30 fps, up to and including the Popit part; the fix for boots that quit while loading was not tested there separately; the project owner signed that check off, and their own playthrough of the introduction level on the Thor, on 2026-12-25 ([#7](https://github.com/MPDERPER/lbp-recomp/issues/7)). Touch controls work on the Thor, also inside a story level. The app copies your save to `Documents/LittleBigPlanet` each time you leave the game, and Settings can put a copy back. No other device has been tested: that is the public playtest after 0.1.0. Later levels are untested.
 
 ## How it works
 
@@ -26,6 +70,10 @@ The live bars are on the [milestones page](https://github.com/MPDERPER/lbp-recom
 2. `scripts/pipeline.sh` lifts the EBOOT's PowerPC code, its SPU programs and the game's SPURS jobs into C. The result goes to `game/src/recomp/` and is never committed.
 3. That C is compiled together with the ps3recomp runtime and our patch, `patches/ps3recomp-lbp.patch`, into `lbp.exe` or the APK's `libmain.so`.
 4. At run time the program reads your disc folder and update folder, much as the PS3 did.
+
+The app unpacks the official update with keys that it reads once from RPCS3's public source code and does not keep.
+
+Much of the code was written with an AI assistant (Claude), and tested by hand and by script on the Thor.
 
 ## Building it from your own dump
 
@@ -55,8 +103,6 @@ For Android, continue with:
 3. `powershell -File scripts/build-android.ps1`. The app needs an ARMv8.2 phone with dotprod and rcpc, roughly Snapdragon 855 or newer.
 4. `adb install -r` the APK and launch it once.
 5. Open the app. It asks for a folder with a decrypted copy of your own disc: one `.iso`, or the folder `PS3_GAME`. It downloads the official update from Sony (0.4 GB) and unpacks it, with keys it reads from RPCS3's public source code and does not keep. It checks every file, copies them (7.6 GB) and shows Play. For development, `scripts/push_android.sh` does the same over USB, and `scripts/run_android.sh` starts the game and saves its log.
-
-There are no prebuilt downloads yet.
 
 ## Contributing
 

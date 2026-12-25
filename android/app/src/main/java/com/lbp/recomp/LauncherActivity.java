@@ -3,6 +3,7 @@ package com.lbp.recomp;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
@@ -253,8 +254,16 @@ public class LauncherActivity extends Activity {
                 + (newest == null ? "No copy yet since this app was installed." : "Newest: " + newest.substring(0, 16).replace('.', ':')), back);
     }
 
+    private String version() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (PackageManager.NameNotFoundException e) {
+            throw new IllegalStateException(e);     // this app itself
+        }
+    }
+
     private void about() {
-        StringBuilder words = new StringBuilder("An unofficial fan project, not made or supported by Sony or Media Molecule. LittleBigPlanet is theirs; "
+        StringBuilder words = new StringBuilder("LBP Recomp " + version() + "\n\nAn unofficial fan project, not made or supported by Sony or Media Molecule. LittleBigPlanet is theirs; "
                 + "the picture and the logo in this menu come from your own copy.\n\nMade with ps3recomp, RACiT, SDL2, glslang, SPIRV-Tools and LLVM. Thank you!");
         try {
             for (String name : getAssets().list("licences")) {

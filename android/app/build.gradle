@@ -4,7 +4,7 @@ plugins { id 'com.android.application' }
  * libmain.so (the recompiled game and its runtime) is built outside Gradle by
  * scripts/build-android.ps1 and copied into src/main/jniLibs/arm64-v8a with
  * libSDL2.so and libc++_shared.so. Gradle builds the Java side and packages.
- * Signed with Gradle's own debug key; never commit a keystore.
+ * Signed with this PC's own debug key, releases too: an update must have the key of the version before it. Never commit a keystore.
  */
 android {
     namespace 'com.lbp.recomp'
@@ -15,10 +15,12 @@ android {
         applicationId 'com.lbp.recomp'
         minSdk 29            // native thread-local storage, Vulkan, AAudio
         targetSdk 36
-        versionCode 1
-        versionName '0.3.0'
+        versionCode 2
+        versionName '0.1.0'
         ndk { abiFilters 'arm64-v8a' }
     }
+
+    buildTypes { release { signingConfig signingConfigs.debug } }
 
     // SDL's own Java (zlib licence), straight from the pinned SDL checkout: tools/SDL2-src at release-2.32.10.
     sourceSets.main.java.srcDirs += '../../tools/SDL2-src/android-project/app/src/main/java'
