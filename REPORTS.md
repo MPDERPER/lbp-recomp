@@ -667,9 +667,26 @@ Later the same evening:
 On 2026-12-24/25, on the Thor, scripted buttons, stock clocks:
 
 - The very first start, no shaders saved: longest stop 2.0 s, before 3.1 s (one run now, two before). HLSL legalisation was most of our own part and is skipped now unless the validator refuses the module; the register files are cleared with lists instead of loops. Translation of 147 shader pairs 515 ms, before 2,086 ms; the driver's part 1,850 ms, before 1,613 ms. On the PC all 140 dumped LBP shaders draw bit-identical pictures (random inputs).
-- With that build: the tutorial up to and including the Popit part is right in 28 pictures, 29.8-30.0 fps from 81 to 243 s, graphics chip 32-37 % busy at 401 MHz (33-38 % before). The end of the tutorial and the Pod are right too, windows see-through, 29.5-30.0 fps with a picture every 5 s. The Pod's first visit ever, with its shaders still to build, stopped for 766 ms.
+- With that build: the tutorial up to and including the Popit part looked right in 28 pictures (single pictures could not show the flicker below), 29.8-30.0 fps from 81 to 243 s, graphics chip 32-37 % busy at 401 MHz (33-38 % before). The end of the tutorial and the Pod are right too, windows see-through, 29.5-30.0 fps with a picture every 5 s. The Pod's first visit ever, with its shaders still to build, stopped for 766 ms.
 - An independent review of the evening's commit found no fault in the picture or the timing. Fixed from it: the test for rectangle clears never ran the batched path the game uses; the saved shader file was rewritten 22 times a run with nothing new in it. The review's last step, a second reviewer trying to refute the findings, was not run.
 
 Still open: about 2 s at the level start on the very first start, most of it the graphics driver. Later starts can still meet a few new ones there: while a level loads, the game draws with placeholder textures without gamma, and gamma is part of the shader text, so the mix depends on timing (14 of 95 pixel shaders differ only in that). 172 ms around the first picture of the Pod (242-261 ms before; one run). `PS3RECOMP_USLEEP_SPIN_US` also makes the 10 us waits for jobs spin, about 1.7 ms of one core a frame: to be looked at with the heat.
 
-Not checked: playing by hand, sound by ear in these runs, Windows with the changes since 20:02 on 2026-12-23 (textures, 16 ms wait, shader translation).
+Flicker, 2026-12-25. The user played the level by hand on the Thor and recorded it: 29.7-30.0 fps, but textures flickered. "Looked right in 28 pictures" above missed that. There were three faults, each measured before and after with the same scripted run:
+
+| What you saw | Why | Before | After |
+|---|---|---|---|
+| Stickers gone or scrambled for 1-7 frames | the game copies the table that says where each sticker lies to graphics memory; our texture cache was not told and noticed up to 7 frames later | 112 of 160 table changes late (PC) | 0 of 267 (PC) |
+| All stickers scrambled for one frame | the game refilled that table for the next frame before we had made the copy. It has a wait for this, switched off | 7 of 295 copies (PC) | 0 of 281 (PC), 0 of 308 (Thor) |
+| The picture of two frames ago for one frame | a flip that landed in the last 4 KB of the 4 MB command list was shown at once, before its frame was drawn | 13 in 280 s (PC) | 0 (PC and Thor) |
+
+- The purple floor is right: two pictures from a real PS3 on the LittleBigPlanet wiki show the same strip in the same places.
+- Also fixed: two 64 KB maps that the SPUs rewrite were noticed late in 29 of 258 changes and are now checked in full every frame; the quick check of large textures looked at one column only when the row length divided its step; a straight copy of the same size after a table copy would have gone into the table (found by reading, never seen).
+- Each fix has a test that fails without it, except the game's own wait, which only the measurement covers, and the 2368-byte step, tested with one letter 40 rows high.
+- Windows, final build: the level from 61 to 212 s at 29.2-30.0 fps, longest frame 154 ms at the level start, five pictures right. One earlier run had a single stop of 1.6 s that did not come back in later runs; cause unknown.
+- Thor, final build: the whole tutorial and the Pod at 28.8-30.0 fps, recorder on; longest frame 223 ms at the level start, 213 ms at the Pod, after that 66 ms. Nothing gave up waiting. In that recording a script that looks for flicker still points at 42 places, some in the intro film; the 12 looked at by eye are all normal movement, and no old picture is shown again.
+- The game sometimes logs "LIBAUDIO DROPOUT", on both devices, several at the same instant. The sound queue never ran empty while measured, and a higher priority for the sound thread did not help, so nothing was changed.
+
+Known and open: the smoke (also the smoke wipe between scenes) is calculated from two small pictures that the graphics chip draws, of what stands in the way and of what moves. We never hand those back to the SPUs. By the code, smoke then passes through Sackboy and is pushed to one side. Not compared with a real PS3 yet.
+
+Not checked: sound by ear in these runs, the fixes played by hand.

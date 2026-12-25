@@ -276,6 +276,10 @@ static DWORD WINAPI frame_clock(LPVOID)
                 present_guest_frame();
                 last_flip = cellGcm_flip_request_count();
             }
+            /* LBP has one table that says where each sticker lies in the sticker sheet, copies it to the graphics
+             * memory in the command stream and may refill it for the next frame before we got to the copy: all
+             * stickers scrambled for a frame. Its own wait for the copy is off. Set every pass, the object can be new. */
+            if (const uint32_t settings = vm_read32(0x00917B00)) vm_write8(settings + 0x3A5, 1);
             cellGcm_rsx_process_fifo();
 
             if (rsx_backend_pump() != 0) {
