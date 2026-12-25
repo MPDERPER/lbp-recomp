@@ -960,3 +960,28 @@ Limits: swiping the game away within about two seconds of leaving it means no co
 | Saves in a stable place | copies in `Documents/LittleBigPlanet`, and a button to put one back |
 
 The Thor's second screen was left alone, as asked. Everything was tested on the Thor only; other devices are the public playtest after 0.1.0.
+
+## After Gate 4 - toward 0.1.0
+
+### Launcher look (2026-12-25) - built, tested on the Thor
+
+The launcher is now a real main menu in the look the owner chose ("B, paper"): torn, stitched paper buttons for Play, Settings, Saves, Your game and About.
+
+- **No game art in the app or in git.** The paper and the cardboard are drawn by code (`Paper.java`). The big picture and the logo are read from the player's own imported copy, as RACiT's launcher does. Before the import there is only paper.
+- **First start:** a welcome screen with three steps. How an import ended is shown in yellow.
+- **Saves** has its own page; "Put a copy back" moved there from Settings. **About** has the credits and the licences of everything in the APK, which the build collects (`notices` in `build.gradle`).
+
+| Check on the Thor | Result |
+|---|---|
+| Controller and touch, also touch first and then the controller | every button reached; Back closes a page and returns to its button |
+| Import in a small separate app: a folder without a game, a damaged file, 5 GB of real files stopped halfway, continued, and left with Home | clear messages, goes on where it stopped, ends in the menu |
+| "Put a copy back" in that app | the save is the same byte for byte |
+| "Put a copy back" while the game is open | "Close the game first." |
+| Play | the game starts and plays its intro |
+| That app told it is on a phone 360 dp high, with normal and with double-size letters | everything readable; it scrolls when it does not fit. With double-size letters one long word breaks |
+| `scripts/test_touch.sh`, `scripts/test_import.sh` | pass (1261, 12, 184 and 44 checks) |
+| The owner's save, save copies and `env.txt` afterwards | unchanged |
+
+Two reviewers and a checker found ten separate problems, all fixed. The ones that mattered most: a crash when Android had closed the launcher behind the folder picker, Play or a second restore during a restore, and a controller that got stuck after touching a page open.
+
+Not checked: a real phone or tablet, Android versions other than 13, a screen reader, and the frame rate again (the game's own code did not change; the app is now marked as a game for Android).

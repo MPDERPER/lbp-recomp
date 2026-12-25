@@ -1,12 +1,8 @@
 package com.lbp.recomp;
 
 import android.app.Activity;
-import android.content.ActivityNotFoundException;
-import android.content.Intent;
 import android.graphics.Color;
-import android.net.Uri;
 import android.os.Bundle;
-import android.provider.DocumentsContract;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -24,15 +20,13 @@ import com.lbp.recomp.Settings.Key;
 
 import java.io.IOException;
 
-/** The resolution, the save's copies, and the touch controls' settings with the pad beside them as the game will draw it. Every change is saved at once: the game may be on the other screen. */
+/** The resolution, and the touch controls' settings with the pad beside them as the game will draw it. Every change is saved at once: the game may be on the other screen. */
 public class SettingsActivity extends Activity {
     private static final String[] MODES = { "Off", "Automatic", "Always" };     // by the value of LBP_TOUCH
 
     private Settings settings;
     private TouchPad pad;
     private int gap;
-    private TextView copies;
-    private Button back;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -44,7 +38,7 @@ public class SettingsActivity extends Activity {
         LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
         list.setPadding(gap, gap, gap, gap);
-        text(list, "Picture", 24, Color.WHITE);
+        heading(list, "Picture", Paper.BLUE);
         CheckBox twice = new CheckBox(this);
         twice.setText("Double resolution (1280 x 1440)");
         twice.setTextSize(16);
@@ -52,13 +46,15 @@ public class SettingsActivity extends Activity {
         twice.setOnCheckedChangeListener((box, on) -> change(Key.LBP_RESOLUTION, on ? 2 : 1));
         list.addView(twice);
         text(list, "Sharper from top to bottom, not from side to side. Warmer and maybe slower. If the game is still open, close it first.", 14, 0xFFE8DCC8);
-        text(list, "Touch controls", 24, Color.WHITE).setPadding(0, gap, 0, 0);
+        heading(list, "Touch controls", Paper.GREEN);
         RadioGroup modes = new RadioGroup(this);
+        modes.setOrientation(LinearLayout.HORIZONTAL);
         for (int mode : new int[] { 1, 2, 0 }) {
             RadioButton b = new RadioButton(this);
             b.setId(mode + 1);      // 0 is not an id
             b.setText(MODES[mode]);
             b.setTextSize(16);
+            b.setPadding(b.getPaddingLeft(), 0, gap, 0);
             modes.addView(b);
         }
         modes.check(settings.get(Key.LBP_TOUCH) + 1);
@@ -70,77 +66,29 @@ public class SettingsActivity extends Activity {
         slider(list, "Size", Key.LBP_TOUCH_SIZE, 5);
         slider(list, "Visibility", Key.LBP_TOUCH_OPACITY, 5);
         slider(list, "Toward the middle", Key.LBP_TOUCH_INSET, 1);
-        text(list, "Save", 24, Color.WHITE).setPadding(0, gap, 0, 0);
-        copies = text(list, "", 14, 0xFFE8DCC8);
-        back = button(list, "Put a copy back");
-        back.setOnClickListener(v -> pick());
-        button(list, "Done").setOnClickListener(v -> finish());
+        Button done = Paper.button(this, "Done", Paper.PINK, 40);
+        done.setOnClickListener(v -> finish());
+        list.addView(done, -2, -2);
 
         ScrollView left = new ScrollView(this);
         left.addView(list);
         LinearLayout page = new LinearLayout(this);
         page.setGravity(Gravity.CENTER_VERTICAL);
         page.setFitsSystemWindows(true);
-        page.setBackgroundColor(0xFF33261C);
+        page.setBackground(new Paper(this, 0));
         page.addView(left, new LinearLayout.LayoutParams(0, -1, 1));
         page.addView(new Screen(), new LinearLayout.LayoutParams(0, -1, 1));
         setContentView(page);
         twice.requestFocus();
     }
 
-    @Override protected void onResume() {
-        super.onResume();
-        String newest = SaveCopies.newest(this);
-        copies.setText("Each time you leave the game, a copy of your save goes to " + SaveCopies.PLACE
-                + ". It stays there when you remove this app.\n" + (newest == null ? "No copy yet since this app was installed." : "Newest: " + newest));
-    }
-
-    private void pick() {
-        if (SaveCopies.gameRuns(this)) {
-            say("Close the game first.");
-            return;
-        }
-        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
-        // what Windows and cloud drives call a zip
-        i.putExtra(Intent.EXTRA_MIME_TYPES, new String[] { "application/zip", "application/x-zip-compressed", "application/octet-stream" });
-        i.putExtra(DocumentsContract.EXTRA_INITIAL_URI,
-                DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:" + SaveCopies.PLACE));
-        try {
-            startActivityForResult(i, 1);
-        } catch (ActivityNotFoundException e) {
-            say("This device has no file picker.");
-        }
-    }
-
-    @Override protected void onActivityResult(int request, int result, Intent data) {
-        if (result != RESULT_OK || data == null || data.getData() == null) return;
-        Uri picked = data.getData();
-        back.setEnabled(false);
-        say("Putting your save back...");
-        new Thread(() -> {
-            String end = "Your save is back.";
-            try {
-                SaveCopies.restore(getApplicationContext(), picked);
-            } catch (IOException | InterruptedException | RuntimeException e) {
-                end = "Nothing was changed: " + e.getMessage();
-            }
-            String message = end;
-            runOnUiThread(() -> {
-                back.setEnabled(true);
-                say(message);
-            });
-        }, "save back").start();
-    }
-
     private void say(String words) { Toast.makeText(this, words, Toast.LENGTH_LONG).show(); }
 
-    private Button button(LinearLayout list, String label) {
-        Button b = new Button(this);
-        b.setText(label);
-        b.setAllCaps(false);
-        b.setTextSize(18);
-        list.addView(b, -2, -2);
-        return b;
+    private void heading(LinearLayout list, String words, int color) {
+        TextView t = Paper.text(this, new TextView(this), words, 40, Color.WHITE);
+        t.setBackground(new Paper(this, color));
+        t.setPadding(2 * gap, gap * 3 / 4, 2 * gap, gap * 3 / 4);
+        list.addView(t, -2, -2);
     }
 
     private TextView text(LinearLayout list, String words, int size, int color) {

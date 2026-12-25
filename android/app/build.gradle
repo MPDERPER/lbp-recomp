@@ -23,6 +23,8 @@ android {
     // SDL's own Java (zlib licence), straight from the pinned SDL checkout: tools/SDL2-src at release-2.32.10.
     sourceSets.main.java.srcDirs += '../../tools/SDL2-src/android-project/app/src/main/java'
 
+    sourceSets.main.assets.srcDirs += layout.buildDirectory.dir('notices').get().asFile
+
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
@@ -33,3 +35,18 @@ android {
 
     lint { abortOnError false; checkReleaseBuilds false }
 }
+
+// The licences of everything in the app, for the launcher's About page.
+tasks.register('notices', Sync) {
+    into layout.buildDirectory.dir('notices/licences')
+    from('../../THIRD_PARTY_NOTICES.md') { rename { 'ps3recomp and RACiT' } }
+    from('../../tools/SDL2-src/LICENSE.txt') { rename { 'SDL2' } }
+    from('../../tools/glslang-src/LICENSE.txt') { rename { 'glslang' } }
+    from('../../tools/glslang-src/external/spirv-tools/LICENSE') { rename { 'SPIRV-Tools' } }
+    // The first 280 lines are the whole licence; the file repeats it for every part of LLVM.
+    from('../../toolchains/android-ndk-r29/toolchains/llvm/prebuilt/windows-x86_64/NOTICE') {
+        rename { 'LLVM libc++' }
+        filter(org.apache.tools.ant.filters.HeadFilter, lines: 280)
+    }
+}
+preBuild.dependsOn 'notices'
