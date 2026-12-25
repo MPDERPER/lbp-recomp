@@ -29,6 +29,13 @@
             </intent-filter>
         </activity>
 
+        <activity android:name=".SettingsActivity"
+            android:launchMode="singleTop"
+            android:screenOrientation="sensorLandscape"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen"
+            android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|density|fontScale|keyboard|keyboardHidden|navigation"
+            android:exported="false"/>
+
         <!-- Exported for scripts/run_android.sh, which starts the game without the launcher.
              Its own taskAffinity: with the launcher's, Android drops a running game from Recents and closes it.
              enableOnBackInvokedCallback: without it Android 16 lets a back gesture close the game; SDL swallows the back key. -->

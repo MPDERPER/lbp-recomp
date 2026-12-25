@@ -8,6 +8,6 @@ import org.libsdl.app.SDLActivity;
 public class LbpActivity extends SDLActivity {
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
-        if (mLayout != null) mLayout.addView(new TouchPad(this), -1, -1);   // null: SDL could not load the game
+        if (mLayout != null) mLayout.addView(new TouchPad(this, false), -1, -1);   // null: SDL could not load the game
     }
 }

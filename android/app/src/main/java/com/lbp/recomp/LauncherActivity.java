@@ -41,7 +41,7 @@ public class LauncherActivity extends Activity {
     private List<GameImport.Item> items, downloads;
     private TextView text;
     private ProgressBar bar;
-    private Button play, choose;
+    private Button play, options, choose;
     private boolean canRun;
     private Thread running;
     private String ended;       // how the last import ended, also when nobody was looking
@@ -80,6 +80,8 @@ public class LauncherActivity extends Activity {
         buttons.setPadding(0, gap, 0, 0);
         play = button(buttons, "Play");
         play.setOnClickListener(v -> startActivity(new Intent(this, LbpActivity.class)));
+        options = button(buttons, "Settings");
+        options.setOnClickListener(v -> startActivity(new Intent(this, SettingsActivity.class)));
         choose = button(buttons, "");
         choose.setOnClickListener(v -> {
             if (running == null) {
@@ -135,6 +137,7 @@ public class LauncherActivity extends Activity {
         boolean ready = GameImport.missing(items, base).isEmpty();
         bar.setVisibility(ProgressBar.GONE);
         play.setVisibility(ready && canRun ? Button.VISIBLE : Button.GONE);
+        options.setVisibility(Button.VISIBLE);
         choose.setVisibility(ready || !canRun ? Button.GONE : Button.VISIBLE);
         choose.setText("Choose folder");
         text.setText(!canRun ? "This device's processor is too old for the game. It needs ARMv8.2, such as a Snapdragon 855 or newer."
@@ -159,6 +162,7 @@ public class LauncherActivity extends Activity {
         // shortcut: runs only while this screen is open (a stopped import goes on where it was); a foreground service if players ask.
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         play.setVisibility(Button.GONE);
+        options.setVisibility(Button.GONE);     // its screen could go dark and stop the import
         choose.setText("Stop");
         bar.setProgress(0);
         bar.setVisibility(ProgressBar.VISIBLE);

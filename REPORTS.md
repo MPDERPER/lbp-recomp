@@ -851,3 +851,38 @@ Three reviewers read the code. Their findings that could stop a player or send t
 **To decide before any release:** the APK carries the keys named in the correction above. They could be left out if the import also decrypted `data.sdat`. The import's own decryption has a legal risk too: on 2026-12-03 Bandai Namco had Tekken 6 recompilations reported on GitHub partly for unlocking the game's program.
 
 Not checked: a phone, a memory card or USB stick, mobile data, and an image made by a common dump tool (the test image was made by Windows from the same disc copy).
+
+### Settings file and touch settings (2026-12-25) - built, tested on the Thor
+
+The launcher has a "Settings" button now. It opens a screen for the touch controls, with the pad beside it exactly as the game draws it, because it is the same code (`TouchPad.java`):
+
+| Setting | Range | Normal |
+|---|---|---|
+| Touch controls | Automatic (hidden while a controller is connected), Always, Off | Automatic |
+| Size | 70-130 % | 100 % |
+| Visibility | 20-100 % | 100 % |
+| Toward the middle | 0-12 % of the screen's width; Select and Start stay | 0 % |
+
+- **One file:** `settings.txt` in the app's files folder, `NAME=value` lines, after RACiT's model. The launcher writes it, the game reads it whenever it comes to the front, so a change shows without restarting the game. A value that makes no sense becomes the nearest allowed or the normal one; lines the app does not know are kept.
+- **Large buttons:** from about 110 % the touch areas of neighbours overlap. A thumb between two buttons used to press both then; now the nearer one counts.
+- `LBP_TOUCH` in `env.txt` still wins, for the test scripts.
+
+| Check | Result |
+|---|---|
+| `scripts/test_touch.sh`, on the PC | 1,261 layout checks at 3 screen shapes, 3 sizes and both ends of the shift, and 11 for the file, pass |
+| On the Thor, screen used with the controller and by touch | every setting changes the preview and the file |
+| Game started with Always, 130 %, 50 %, 8 % | drawn like the preview |
+| Home, other values, Play | same game process, new size at once |
+| The same with Off | pad gone |
+| Save and `env.txt` | checksums unchanged |
+
+Two reviewers read the code; their six findings are fixed:
+- With the buttons far in, a thumb just right of the middle got the left stick instead of the right one.
+- On a 4:3 screen the edge of a large stick did nothing, or pressed the d-pad.
+- "Settings" is hidden during an import: its screen could go dark and stop the copy.
+- Changes are saved at once, not on leaving, so the game sees them on a second screen too, and an old copy of the screen cannot overwrite newer values. A double tap opens the screen once.
+- The three choices stand below each other, so none is cut off with large text.
+
+The second-screen, 4:3 and large-text cases are fixed from reading and, for the pad, by test; they were not seen on a device.
+
+Not built: hiding single button groups and raising the lower buttons, which RACiT has. Not checked: another device, a small phone screen, and playing a level with a changed size.

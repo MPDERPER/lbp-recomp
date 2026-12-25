@@ -27,19 +27,31 @@ final class TouchLayout {
 
         Button(float x, float y, float r, int mask) { this.x = x; this.y = y; this.r = r; this.mask = mask; }
 
-        /** Shoulder, stick-click and menu buttons are drawn, and hit, wider than high. */
-        float halfWidth() { return ordinal() >= L1.ordinal() ? r * 1.4f : r; }
-
-        /** A quarter larger than drawn: a thumb does not see what it covers. */
-        boolean hit(float px, float py, float aspect) {
-            float dx = (px - x) * aspect / (halfWidth() * 1.25f), dy = (py - y) / (r * 1.25f);
-            return dx * dx + dy * dy <= 1;
-        }
     }
 
-    static final float STICK_X = 0.130f, STICK_Y = 0.72f, STICK_R = 0.14f;
+    private static final float STICK_X = 0.130f, STICK_Y = 0.72f, STICK_R = 0.14f;
     /** Thumb travel for full deflection, in heights. */
-    static final float STICK_RANGE = 0.12f;
+    private static final float STICK_RANGE = 0.12f;
+
+    /** The player's settings: 1 = normal size; how far the side buttons move to the middle, a fraction of the width. */
+    float size = 1, inset;
+
+    /** Where a button is now: r and halfWidth in heights, x and y as in Button. */
+    float r(Button b) { return b.r * size; }
+    /** Shoulder, stick-click and menu buttons are drawn, and hit, wider than high. */
+    float halfWidth(Button b) { return b.ordinal() >= Button.L1.ordinal() ? r(b) * 1.4f : r(b); }
+    float x(Button b) { return b == Button.SELECT || b == Button.START ? b.x : side(b.x, halfWidth(b)); }
+    float y(Button b) { return Math.max(r(b), Math.min(1 - r(b), b.y)); }
+
+    float stickR() { return STICK_R * size; }
+    float stickX() { return side(STICK_X, stickR()); }
+    float stickY() { return STICK_Y; }
+
+    /** Moved in from its edge, and never over it. */
+    private float side(float x, float halfWidth) {
+        float half = halfWidth / aspect;
+        return Math.max(half, Math.min(1 - half, x < 0.5f ? x + inset : x - inset));
+    }
 
     /** A stick under a thumb: it is centred where the thumb landed. */
     static final class Finger {
@@ -58,9 +70,11 @@ final class TouchLayout {
         f.y0 = f.y = y;
         fingers.put(id, f);
         // Between the buttons too: a thumb that just missed one still slides onto it.
-        boolean onPad = x > 0.69f && y > 0.46f || x > 0.235f && x < 0.50f && y > 0.66f;
+        boolean onPad = x > 0.69f - inset && y > 0.46f || x > 0.235f + inset && x < 0.50f + inset && y > 0.66f;
+        // On a narrow screen a large stick reaches into the d-pad's zone: what is drawn as stick is stick.
+        if (left == null && Math.hypot((x - stickX()) * aspect, y - stickY()) < stickR()) { left = f; return; }
         if (onPad || buttonsAt(x, y) != 0) return;
-        if (left == null && x < 0.40f && y > 0.33f) left = f;
+        if (left == null && x < Math.min(0.50f, 0.40f + inset) && y > 0.33f) left = f;
         else if (right == null && x >= 0.50f) right = f;
     }
 
@@ -91,15 +105,22 @@ final class TouchLayout {
             | axis(left, false) << 16 | axis(left, true) << 24 | axis(right, false) << 32 | axis(right, true) << 40;
     }
 
+    /** A quarter larger than drawn: a thumb does not see what it covers. Where two large buttons meet, the nearer one. */
     private int buttonsAt(float x, float y) {
-        int b = 0;
-        for (Button k : Button.values()) if (k.hit(x, y, aspect)) b |= k.mask;
-        return b;
+        int mask = 0;
+        float nearest = 1;
+        for (Button b : Button.values()) {
+            float dx = (x - x(b)) * aspect / (halfWidth(b) * 1.25f), dy = (y - y(b)) / (r(b) * 1.25f), d = dx * dx + dy * dy;
+            if (d > nearest) continue;
+            nearest = d;
+            mask = b.mask;
+        }
+        return mask;
     }
 
     private long axis(Finger f, boolean vertical) {
         if (f == null) return 128;
-        float d = (vertical ? f.y - f.y0 : (f.x - f.x0) * aspect) / STICK_RANGE;
+        float d = (vertical ? f.y - f.y0 : (f.x - f.x0) * aspect) / (STICK_RANGE * size);
         return Math.round(128 + 127 * Math.max(-1f, Math.min(1f, d)));
     }
 }

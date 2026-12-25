@@ -14,7 +14,7 @@ The live bars are on the [milestones page](https://github.com/MPDERPER/lbp-recom
 | 1 | Lift: PPU code, SPU images and SPURS job modules turned into C | `██████████` done |
 | 2 | First boot: Windows Vulkan build draws the first screen | `██████████` done |
 | 3 | Android APK on the AYN Thor, then past "Loading…" to a story level | `██████████` done |
-| 4 | Settings, resolution scale, a launcher that imports a dump (done), stable saves | `███░░░░░░░` 1 of 4 |
+| 4 | Settings (done), resolution scale, a launcher that imports a dump (done), stable saves | `█████░░░░░` 2 of 4 |
 | — | Public playtest: phones and other handhelds, once 0.1.0 is released | `░░░░░░░░░░` 0 of 1 |
 | — | Contributor setup: a clone that builds on any PC; fixes sent upstream | `░░░░░░░░░░` 0 of 2 |
 

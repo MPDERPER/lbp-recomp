@@ -16,20 +16,46 @@ final class TouchLayoutTest {
     static final long REST = sticks(128, 128, 128, 128);
 
     public static void main(String[] args) {
-        for (float aspect : new float[] { 4f / 3, 16f / 9, 20f / 9 }) {
+        for (float aspect : new float[] { 4f / 3, 16f / 9, 20f / 9 })
+        for (float size : new float[] { 0.7f, 1, 1.3f })
+        for (float inset : new float[] { 0, 0.12f }) {
             int all = 0;
+            String at = " at " + aspect + ", size " + size + ", inset " + inset;
             for (Button b : Button.values()) {
                 TouchLayout p = new TouchLayout();
                 p.aspect = aspect;
-                p.down(0, b.x, b.y);
-                eq(b + " alone at " + aspect, REST | b.mask, p.state());
+                p.size = size;
+                p.inset = inset;
+                p.down(0, p.x(b), p.y(b));
+                eq(b + " alone" + at, REST | b.mask, p.state());
                 p.up(0);
                 eq(b + " released", REST, p.state());
                 eq(b + " bit is its own", 0, all & b.mask);
                 all |= b.mask;
-                eq(b + " on the screen", 1, b.x * aspect - b.halfWidth() >= 0 && (1 - b.x) * aspect - b.halfWidth() >= 0
-                    && b.y - b.r >= 0 && b.y + b.r <= 1 ? 1 : 0);
+                eq(b + " on the screen" + at, 1, p.x(b) * aspect - p.halfWidth(b) >= -1e-5 && (1 - p.x(b)) * aspect - p.halfWidth(b) >= -1e-5
+                    && p.y(b) - p.r(b) >= 0 && p.y(b) + p.r(b) <= 1 ? 1 : 0);
             }
+            TouchLayout s = new TouchLayout();
+            s.aspect = aspect;
+            s.size = size;
+            s.inset = inset;
+            s.down(0, s.stickX(), s.stickY());
+            s.move(0, 1, s.stickY());
+            eq("the drawn stick steers" + at, sticks(255, 128, 128, 128), s.state());
+            s.clear();
+            s.down(0, s.stickX() + 0.97f * s.stickR() / aspect, s.stickY());
+            s.move(0, 1, s.stickY());
+            eq("also from its edge" + at, sticks(255, 128, 128, 128), s.state());
+            s.clear();
+            s.down(1, 0.51f, 0.40f);
+            s.move(1, 0.51f, 1);
+            eq("the right half is never the left stick" + at, sticks(128, 128, 128, 255), s.state());
+            s.clear();
+            s.down(0, s.stickX(), s.stickY());
+            s.move(0, 1, s.stickY());
+            s.down(1, 0.65f, 0.40f);
+            s.move(1, 0.65f, 1);
+            eq("room for the right stick" + at, sticks(255, 128, 128, 255), s.state());
             eq("every pad button", 0xFFFF, all);
         }
 
@@ -77,6 +103,10 @@ final class TouchLayoutTest {
         p.up(9);
         p.move(9, 0.5f, 0.5f);
         eq("unknown fingers are ignored", sticks(128, 128, 128, 255), p.state());
+        p.clear();
+        p.size = 1.3f;
+        p.down(1, (Button.CROSS.x + Button.CIRCLE.x) / 2 - 0.002f, (Button.CROSS.y + Button.CIRCLE.y) / 2);
+        eq("where large buttons meet, only the nearer one", 0x4000, p.state() & 0xFFFF);
         System.out.println("PASS TouchLayoutTest, " + checks + " checks");
     }
 }

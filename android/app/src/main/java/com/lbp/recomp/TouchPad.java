@@ -11,7 +11,7 @@ import android.view.View;
 
 import com.lbp.recomp.TouchLayout.Button;
 
-/** Draws the on-screen pad over the game and hands its state to cellPad. Hidden while a controller is connected. */
+/** Draws the on-screen pad over the game and hands its state to cellPad. Hidden while a controller is connected. As a preview it only draws. */
 final class TouchPad extends View {
     /** -1 before the game opened its pad library, then whether a controller is on port 0. */
     private static native int nativeGamepad();
@@ -24,25 +24,45 @@ final class TouchPad extends View {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path path = new Path();
     private final Runnable check = this::check;
+    private final boolean preview;
+    private int mode;
+    private float opacity;
 
-    TouchPad(Context context) {
+    TouchPad(Context context, boolean preview) {
         super(context);
-        setVisibility(GONE);
+        this.preview = preview;
+        if (!preview) setVisibility(GONE);
+        apply(new Settings(context.getExternalFilesDir(null)));
         paint.setTypeface(Typeface.DEFAULT_BOLD);
         paint.setTextAlign(Paint.Align.CENTER);
         paint.setStrokeCap(Paint.Cap.ROUND);
         paint.setStrokeJoin(Paint.Join.ROUND);
     }
 
-    @Override protected void onAttachedToWindow() { super.onAttachedToWindow(); check(); }
+    void apply(Settings s) {
+        mode = s.get(Settings.Key.LBP_TOUCH);
+        opacity = s.get(Settings.Key.LBP_TOUCH_OPACITY) / 100f;
+        pad.size = s.get(Settings.Key.LBP_TOUCH_SIZE) / 100f;
+        pad.inset = s.get(Settings.Key.LBP_TOUCH_INSET) / 100f;
+        if (preview) setAlpha(mode == 0 ? 0.3f : 1);
+        invalidate();
+    }
+
+    @Override protected void onAttachedToWindow() { super.onAttachedToWindow(); if (!preview) check(); }
+
+    /** The player may come back from the launcher's settings. */
+    @Override public void onWindowFocusChanged(boolean focus) {
+        super.onWindowFocusChanged(focus);
+        if (focus && !preview) apply(new Settings(getContext().getExternalFilesDir(null)));
+    }
 
     @Override protected void onDetachedFromWindow() { removeCallbacks(check); super.onDetachedFromWindow(); }
 
     private void check() {
         int gamepad = nativeGamepad();
-        // LBP_TOUCH: 0 off, 2 always; else shown while there is no controller. Set in env.txt, so read once the game runs.
-        String mode = gamepad < 0 ? "0" : Os.getenv("LBP_TOUCH");
-        boolean show = "2".equals(mode) || !"0".equals(mode) && gamepad == 0;
+        String test = Os.getenv("LBP_TOUCH");       // from env.txt, for the test scripts
+        int mode = test == null ? this.mode : "2".equals(test) ? 2 : "0".equals(test) ? 0 : 1;
+        boolean show = gamepad >= 0 && (mode == 2 || mode == 1 && gamepad == 0);
         if (show != (getVisibility() == VISIBLE)) {
             setVisibility(show ? VISIBLE : GONE);
             pad.clear();
@@ -58,6 +78,7 @@ final class TouchPad extends View {
     }
 
     @Override public boolean onTouchEvent(MotionEvent e) {
+        if (preview) return false;
         int i = e.getActionIndex();
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
@@ -86,7 +107,7 @@ final class TouchPad extends View {
         float w = getWidth(), h = getHeight();
         int held = pad.buttons();
         for (Button b : Button.values()) {
-            float x = b.x * w, y = b.y * h, r = b.r * h, half = b.halfWidth() * h, g = r * 0.45f;
+            float x = pad.x(b) * w, y = pad.y(b) * h, r = pad.r(b) * h, half = pad.halfWidth(b) * h, g = r * 0.45f;
             style(Paint.Style.FILL, (held & b.mask) != 0 ? HELD : FILL, 0);
             c.drawRoundRect(x - half, y - r, x + half, y + r, r, r, paint);
             style(Paint.Style.STROKE, EDGE, r * 0.08f);
@@ -125,8 +146,8 @@ final class TouchPad extends View {
 
     private void stick(Canvas c, TouchLayout.Finger f, float w, float h, boolean always) {
         if (f == null && !always) return;
-        float r = TouchLayout.STICK_R * h;
-        float x = (f == null ? TouchLayout.STICK_X : f.x0) * w, y = (f == null ? TouchLayout.STICK_Y : f.y0) * h;
+        float r = pad.stickR() * h;
+        float x = (f == null ? pad.stickX() : f.x0) * w, y = (f == null ? pad.stickY() : f.y0) * h;
         style(Paint.Style.FILL, FILL, 0);
         c.drawCircle(x, y, r, paint);
         style(Paint.Style.STROKE, EDGE, r * 0.08f);
@@ -155,6 +176,7 @@ final class TouchPad extends View {
     private void style(Paint.Style style, int color, float width) {
         paint.setStyle(style);
         paint.setColor(color);
+        paint.setAlpha(Math.round(paint.getAlpha() * opacity));
         paint.setStrokeWidth(width);
     }
 }
