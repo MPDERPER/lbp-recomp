@@ -773,7 +773,7 @@ Not checked: a real phone (the pad's size under real thumbs, several fingers at 
 
 ### Launcher, part 1: the player's own copy (2026-12-25) - built, tested on the Thor
 
-The app now opens in a launcher. Without a game it explains what to bring and has one button, "Choose folder". It finds the disc copy (`PS3_GAME`), the installed 1.30 update and the decrypted `EBOOT.elf` anywhere in that folder, copies them and shows "Play". The app holds no game data and no keys: `game_files.txt` is a list of 256 names, sizes and SHA-256 sums, made by `scripts/list_game_files.py`.
+The app now opens in a launcher. Without a game it explains what to bring and has one button, "Choose folder". It finds the disc copy (`PS3_GAME`), the installed 1.30 update and the decrypted `EBOOT.elf` anywhere in that folder, copies them and shows "Play". The app holds no game files: `game_files.txt` is a list of 256 names, sizes and SHA-256 sums, made by `scripts/list_game_files.py`.
 
 - **Every file is checked** against that list while it is copied, and only gets its real name once it was right. So a damaged dump is reported by file name, and a stopped import goes on where it was. `PARAM.SFO` is checked by title and version instead, because dump tools rewrite it.
 - **Saves are never touched:** the list only names files in `disc/PS3_GAME` and `hdd0/game/BCUS98208`; saves are in `BCUS98148_USER1`.
@@ -791,4 +791,33 @@ The app now opens in a launcher. Without a game it explains what to bring and ha
 
 Two reviewers read the code; their eight findings are fixed. The ones that mattered: on Android 16 a back gesture would have closed the game, a game left through Home could be closed by opening the launcher, and an `EBOOT.elf` left where RPCS3 writes it (in the update's `USRDIR`) was not found.
 
-Not checked: a phone, a memory card or USB stick, Android 16, and the message for older processors on a real one. Not built: disc images (`.iso`), copying while the app is in the background.
+Not checked: a phone, a memory card or USB stick, Android 16, and the message for older processors on a real one. Not built: copying while the app is in the background.
+
+Correction: this section first said the app holds no keys. That was wrong. ps3recomp's own code (`libs/filesystem/edat.c`, `runtime/ppu/sdata_decrypt.h`) contains published Sony keys for SDAT/EDAT files, and `libmain.so` has needed them since Gate 3 to read `data.sdat`.
+
+### Launcher, part 2: no PC needed (2026-12-25) - built, tested on the Thor
+
+Part 1 asked for two things only RPCS3 on a PC can make: the installed update and the decrypted program. Now the player brings only the disc copy, as one decrypted disc image (`.iso`) or as the folder `PS3_GAME`. The app does the rest once, during the import:
+
+1. It downloads the official 1.30 update from Sony's server. Seven of the eleven packages hold every file that is still used: 361 MB instead of 467.
+2. It reads the keys to unpack them from RPCS3's public source code on GitHub, at one fixed version. They stay in memory and are never saved. **The owner decided this on 2026-12-25**, over building the keys into the app or leaving the decryption to another app; it lifts the project rule "never download keys" for this one purpose.
+3. It unpacks the packages, decrypts the program and `patch.sdat`, and checks everything against `game_files.txt`.
+
+PS3 firmware is still not needed. The disc still has to be copied and decrypted by the player, which takes a PC with a suitable drive or a modified PS3; no app can do that part. For comparison: RACiT 0.5 still asks for an `EBOOT.elf` made with RPCS3.
+
+- **Downloads are pinned.** `downloads.txt` has an address, a size and a SHA-256 for each. Sony serves the packages over plain HTTP only, so `network.xml` allows that for this one server, and the SHA-256 is what protects them. The addresses come from Sony's own update list. Ordinary systems do not trust that list's certificate; it was fetched with certificate checks on, against the Sony root certificates in the PS3 firmware.
+- **The game itself stays offline.** The app now has internet permission, so three places in ps3recomp that ignored the offline setting (web requests, name lookup, own address) now obey it.
+- Packages already in the chosen folder are used instead of a download, and so are an installed update and `EBOOT.elf` when they are right.
+
+| Check | Result |
+|---|---|
+| Sony's real packages with the real keys, on the PC | program, `patch.sdat` and all other update files have the known SHA-256 (`PARAM.SFO` has none) |
+| `scripts/test_import.sh`: made-up keys, packages, program and disc images; bad, missing and cut-off files | 44 checks pass |
+| Thor, separate test app, folder with only a 7.3 GB `.iso` | complete game in about 93 s, 361 MB download included |
+| The game from that import | opening film plays; its process has no internet connection at all |
+
+Three reviewers read the code. Their findings that could stop a player or send them the wrong way are fixed, such as an incomplete installed update blocking the import although the app could download the right one. Left alone: two crafted disc images that could hang or crash the import, because the player picks their own file.
+
+**To decide before any release:** the APK carries the keys named in the correction above. They could be left out if the import also decrypted `data.sdat`. The import's own decryption has a legal risk too: on 2026-12-03 Bandai Namco had Tekken 6 recompilations reported on GitHub partly for unlocking the game's program.
+
+Not checked: a phone, a memory card or USB stick, mobile data, and an image made by a common dump tool (the test image was made by Windows from the same disc copy).

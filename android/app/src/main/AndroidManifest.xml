@@ -8,9 +8,12 @@
     <uses-feature android:name="android.hardware.usb.host" android:required="false"/>
     <uses-feature android:name="android.hardware.bluetooth" android:required="false"/>
     <uses-permission android:name="android.permission.VIBRATE"/>
+    <!-- Only for the launcher's one-time download of the update; the game itself stays offline (PS3_NET_ONLINE is off). -->
+    <uses-permission android:name="android.permission.INTERNET"/>
 
     <application android:label="@string/app_name"
         android:allowBackup="false"
+        android:networkSecurityConfig="@xml/network"
         android:theme="@android:style/Theme.NoTitleBar.Fullscreen"
         android:hardwareAccelerated="true">
 

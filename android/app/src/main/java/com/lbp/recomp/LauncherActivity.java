@@ -7,6 +7,7 @@ import android.database.Cursor;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.ParcelFileDescriptor;
 import android.provider.DocumentsContract;
 import android.provider.DocumentsContract.Document;
 import android.view.Gravity;
@@ -20,6 +21,8 @@ import android.widget.TextView;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Paths;
@@ -29,15 +32,13 @@ import java.util.List;
 /** The first screen: brings the player's own copy in (GameImport) and starts the game. */
 public class LauncherActivity extends Activity {
     private static final int PICK = 1;
-    private static final String HELP = "This app holds no game files. Bring your own copy of LittleBigPlanet Game of the Year Edition ("
-            + GameImport.TITLE + ") with update " + GameImport.VERSION + ".\n\nPut these in one new folder on this device, a memory card or a USB stick:\n"
-            + "•  PS3_GAME, the decrypted copy of your disc\n"
-            + "•  " + GameImport.TITLE + ", the installed update, from RPCS3's dev_hdd0/game\n"
-            + "•  EBOOT.elf, the update's EBOOT.BIN decrypted with RPCS3\n\n"
-            + "Then choose that folder. It is only read, and you can delete it afterwards.";
+    private static final String HELP = "This app holds no game files. You need your own disc of LittleBigPlanet Game of the Year Edition ("
+            + GameImport.TITLE + "), copied and decrypted: one disc image (.iso), or the folder PS3_GAME.\n\n"
+            + "Put it in a new folder on this device, a memory card or a USB stick, then choose that folder. It is only read, and you can delete it afterwards.\n\n"
+            + "The app downloads the rest by itself, once: the official update " + GameImport.VERSION + " from Sony (0.4 GB), and the keys to unpack it from RPCS3's public source code.";
 
     private File base;
-    private List<GameImport.Item> items;
+    private List<GameImport.Item> items, downloads;
     private TextView text;
     private ProgressBar bar;
     private Button play, choose;
@@ -51,6 +52,7 @@ public class LauncherActivity extends Activity {
         base = getExternalFilesDir(null);
         try {
             items = GameImport.list(getAssets().open("game_files.txt"));
+            downloads = GameImport.list(getAssets().open("downloads.txt"));
         } catch (IOException e) {
             throw new IllegalStateException(e);     // part of the app itself
         }
@@ -80,8 +82,12 @@ public class LauncherActivity extends Activity {
         play.setOnClickListener(v -> startActivity(new Intent(this, LbpActivity.class)));
         choose = button(buttons, "");
         choose.setOnClickListener(v -> {
-            if (running != null) cancelled = true;
-            else pick();
+            if (running == null) {
+                pick();
+                return;
+            }
+            cancelled = true;
+            text.setText("Stopping...");        // a hanging download notices it only after its time-out
         });
         column.addView(buttons, -2, -2);
 
@@ -161,10 +167,11 @@ public class LauncherActivity extends Activity {
             String message = "Your game is ready. You can delete the folder you copied from.";
             try {
                 synchronized (GameImport.class) {       // an import of a closed screen may still be stopping
-                    GameImport g = new GameImport(items);
                     GameImport.Progress p = progress();
-                    g.search(new Doc(tree, DocumentsContract.getTreeDocumentId(tree)), p);
-                    g.copy(base, base.getUsableSpace(), p);
+                    try (GameImport g = new GameImport(items, downloads)) {
+                        g.search(new Doc(tree, DocumentsContract.getTreeDocumentId(tree)), p);
+                        g.copy(base, base.getUsableSpace(), p);
+                    }
                 }
             } catch (GameImport.Problem e) {
                 message = e.getMessage();
@@ -193,7 +200,7 @@ public class LauncherActivity extends Activity {
                 runOnUiThread(() -> {
                     if (running == null) return;
                     bar.setProgress(now);
-                    text.setText("Copying and checking your game: " + GameImport.size(done) + " of " + GameImport.size(total) + "\n" + file);
+                    text.setText("Getting your game ready: " + GameImport.size(done) + " of " + GameImport.size(total) + "\n" + file);
                 });
             }
 
@@ -233,10 +240,18 @@ public class LauncherActivity extends Activity {
             return all;
         }
 
-        @Override public InputStream open() throws IOException {
-            InputStream in = getContentResolver().openInputStream(DocumentsContract.buildDocumentUriUsingTree(tree, id));
-            if (in == null) throw new IOException("cannot read " + name);
-            return in;
+        @Override public void copyTo(OutputStream out) throws IOException {
+            try (InputStream in = getContentResolver().openInputStream(DocumentsContract.buildDocumentUriUsingTree(tree, id))) {
+                if (in == null) throw new IOException("cannot read " + name);
+                byte[] buffer = new byte[1 << 20];
+                for (int n; (n = in.read(buffer)) >= 0; ) out.write(buffer, 0, n);
+            }
+        }
+
+        @Override public FileChannel channel() throws IOException {
+            ParcelFileDescriptor f = getContentResolver().openFileDescriptor(DocumentsContract.buildDocumentUriUsingTree(tree, id), "r");
+            if (f == null) throw new IOException("cannot read " + name);
+            return new ParcelFileDescriptor.AutoCloseInputStream(f).getChannel();
         }
     }
 }

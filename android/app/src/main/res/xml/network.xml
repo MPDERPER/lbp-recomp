@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Sony serves the update's packages over plain HTTP only. GameImport checks each one against the SHA-256 in downloads.txt. -->
+<network-security-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">b0.ww.np.dl.playstation.net</domain>
+    </domain-config>
+</network-security-config>

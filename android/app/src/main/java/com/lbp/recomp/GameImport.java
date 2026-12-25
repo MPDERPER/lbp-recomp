@@ -2,11 +2,17 @@ package com.lbp.recomp;
 
 import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
+import java.io.Closeable;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.URL;
+import java.net.URLConnection;
+import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -18,13 +24,15 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Brings the player's own copy of the game into the app's folder: finds the disc copy, the installed 1.30 update and the
- * decrypted program in one picked folder, and copies what is missing. Every file is checked against game_files.txt
- * (scripts/list_game_files.py). No Android classes, so GameImportTest runs on a PC.
+ * Brings the player's own copy of the game into the app's folder: finds the disc copy in one picked folder, gets Sony's
+ * official 1.30 update and unpacks it (Ps3Files), and copies what is missing. Every file is checked against game_files.txt
+ * (scripts/list_game_files.py). An installed update with a decrypted EBOOT.elf in the folder is used instead of a download.
+ * No Android classes, so GameImportTest runs on a PC.
  */
-final class GameImport {
+final class GameImport implements Closeable {
     static final String TITLE = "BCUS98208", VERSION = "01.30";
     private static final String DISC = "disc/PS3_GAME/", UPDATE = "hdd0/game/" + TITLE + "/", PROGRAM = "EBOOT.ELF";
+    private static final String ENCRYPTED = "USRDIR/EBOOT.BIN", PATCH = "USRDIR/patch.sdat";     // in the update's packages
     private static final int MAX_DEPTH = 5;
 
     /** A file or folder of the player's copy. */
@@ -33,7 +41,9 @@ final class GameImport {
         boolean isFolder();
         long size();
         List<Source> children() throws IOException;
-        InputStream open() throws IOException;
+        void copyTo(OutputStream out) throws IOException;
+        /** To read a disc image in any order; the caller closes it. */
+        FileChannel channel() throws IOException;
     }
 
     interface Progress {
@@ -79,16 +89,126 @@ final class GameImport {
         return missing;
     }
 
-    private final List<Item> items;
+    private final List<Item> items, downloads;
+    private final Map<Item, Source> packages = new HashMap<>();
+    private final List<Ps3Files.Pkg> open = new ArrayList<>();
     private final Map<Source, Map<String, Source>> folders = new IdentityHashMap<>();
+    private final List<IsoImage> images = new ArrayList<>();
     /** What search() found: the PS3_GAME folder, the update's folder and the program. */
     Source disc, update, program;
     /** Things that look right but are not, in words for the player. */
     final List<String> notes = new ArrayList<>();
 
-    GameImport(List<Item> items) { this.items = items; }
+    /** downloads: downloads.txt, with a web address for a path: RPCS3's two key files, then the update's packages, oldest first. */
+    GameImport(List<Item> items, List<Item> downloads) {
+        this.items = items;
+        this.downloads = downloads;
+    }
 
     void search(Source picked, Progress p) throws IOException { search(picked, 0, p); }
+
+    @Override public void close() throws IOException {
+        for (IsoImage i : images) i.close();
+        for (Ps3Files.Pkg p : open) p.close();
+    }
+
+    /** A decrypted disc image as a folder; null when it is something else. */
+    private Source image(Source file) throws IOException {
+        try {
+            IsoImage image = IsoImage.open(file.channel(), 0, -1);
+            images.add(image);
+            IsoImage.Entry program = image.find("PS3_GAME/USRDIR/EBOOT.BIN");
+            if (program == null) return null;       // another game system's
+            byte[] magic = image.read(program, 4);
+            if (magic.length == 4 && magic[0] == 'S' && magic[1] == 'C' && magic[2] == 'E') return new IsoFolder(image, "");
+            notes.add(file.name() + " is still encrypted. A decrypted copy of your disc is needed.");
+        } catch (IOException e) {
+            notes.add(file.name() + " is not a readable disc image: " + e.getMessage());
+        }
+        return null;
+    }
+
+    /** A folder in a disc image. */
+    private static final class IsoFolder implements Source {
+        private final IsoImage image;
+        private final String path;      // "" or "PS3_GAME/"
+
+        IsoFolder(IsoImage image, String path) {
+            this.image = image;
+            this.path = path;
+        }
+
+        @Override public String name() { return path.isEmpty() ? "" : path.substring(path.lastIndexOf('/', path.length() - 2) + 1, path.length() - 1); }
+        @Override public boolean isFolder() { return true; }
+        @Override public long size() { return 0; }
+        @Override public void copyTo(OutputStream out) { throw new UnsupportedOperationException(); }
+        @Override public FileChannel channel() { throw new UnsupportedOperationException(); }
+
+        @Override public List<Source> children() {
+            Map<String, Source> all = new HashMap<>();
+            for (IsoImage.Entry e : image.files()) {
+                if (!e.path.startsWith(path)) continue;
+                int slash = e.path.indexOf('/', path.length());
+                if (slash < 0) all.put(e.path, new IsoFile(image, e));
+                else all.computeIfAbsent(e.path.substring(0, slash + 1), folder -> new IsoFolder(image, folder));
+            }
+            return new ArrayList<>(all.values());
+        }
+    }
+
+    private record IsoFile(IsoImage image, IsoImage.Entry entry) implements Source {
+        @Override public String name() { return entry.path.substring(entry.path.lastIndexOf('/') + 1); }
+        @Override public boolean isFolder() { return false; }
+        @Override public long size() { return entry.size; }
+        @Override public List<Source> children() { return List.of(); }
+        @Override public void copyTo(OutputStream out) throws IOException { image.copy(entry, out, null); }
+        @Override public FileChannel channel() throws IOException { throw new IOException("it is inside another disc image"); }
+    }
+
+    private static final class Download implements Source {
+        private final Item item;
+
+        Download(Item item) { this.item = item; }
+
+        @Override public String name() { return item.path.substring(item.path.lastIndexOf('/') + 1); }
+        @Override public boolean isFolder() { return false; }
+        @Override public long size() { return item.size; }
+        @Override public List<Source> children() { return List.of(); }
+        @Override public FileChannel channel() { throw new UnsupportedOperationException(); }
+
+        @Override public void copyTo(OutputStream out) throws IOException {
+            URL url = new URL(item.path);
+            try {
+                URLConnection c = url.openConnection();
+                c.setConnectTimeout(20_000);
+                c.setReadTimeout(20_000);
+                try (InputStream in = c.getInputStream()) {
+                    byte[] buffer = new byte[1 << 16];
+                    long left = item.size;
+                    for (int n; left > 0 && (n = in.read(buffer, 0, (int) Math.min(left, buffer.length))) > 0; left -= n) out.write(buffer, 0, n);
+                }
+            } catch (Problem e) {
+                throw e;
+            } catch (IOException e) {
+                throw new Problem("Could not download " + name() + " from " + url.getHost() + ". Check your internet connection, then choose the folder again to go on from here.\n(" + e + ")");
+            }
+        }
+    }
+
+    /** A file of the update, unpacked while it is copied. */
+    private record Unpacked(Ps3Files.Pkg pkg, String path, Ps3Files.Keys keys) implements Source {
+        @Override public String name() { return path; }
+        @Override public boolean isFolder() { return false; }
+        @Override public long size() { throw new UnsupportedOperationException(); }
+        @Override public List<Source> children() { return List.of(); }
+        @Override public FileChannel channel() { throw new UnsupportedOperationException(); }
+
+        @Override public void copyTo(OutputStream out) throws IOException {
+            if (path.equals(ENCRYPTED)) out.write(Ps3Files.program(pkg.bytes(path), keys));
+            else if (path.equals(PATCH)) out.write(Ps3Files.sdat(pkg.bytes(path), keys));
+            else pkg.copy(path, out);
+        }
+    }
 
     private void search(Source folder, int depth, Progress p) throws IOException {
         if (p.cancelled()) throw new Problem("Stopped.");
@@ -106,17 +226,20 @@ final class GameImport {
             } else if (isDisc ? disc != null : update != null && VERSION.equals(version)) {
                 throw new Problem("Found two copies of the " + (isDisc ? "disc" : "update") + ". Keep only one in this folder.");
             } else if (isDisc) disc = folder;
-            else if (!VERSION.equals(version)) notes.add("Found update " + version + ", but this app needs update " + VERSION + ".");
-            else update = folder;
+            else if (VERSION.equals(version)) update = folder;
         }
         Item elf = items.get(items.size() - 1);
         for (Source s : in.values()) {
             if (s.isFolder()) {
                 // RPCS3 leaves the program it decrypted beside EBOOT.BIN, in the update's USRDIR.
                 if ((sfo == null || update == folder && s.name().equalsIgnoreCase("USRDIR")) && depth < MAX_DEPTH) search(s, depth + 1, p);
+            } else if (depth < MAX_DEPTH && s.name().toLowerCase(Locale.ROOT).endsWith(".iso")) {
+                Source image = image(s);
+                if (image != null) search(image, depth, p);
             } else if (s.name().toLowerCase(Locale.ROOT).endsWith(".elf")) {
                 if (s.size() == elf.size) program = s;
-                else if (s.name().equalsIgnoreCase(PROGRAM)) notes.add(s.name() + " is not the program of update " + VERSION + ".");
+            } else if (s.name().toLowerCase(Locale.ROOT).endsWith(".pkg")) {
+                for (Item d : downloads) if (d.size == s.size()) packages.put(d, s);
             }
         }
     }
@@ -124,66 +247,120 @@ final class GameImport {
     /** Copies what the app's folder lacks. Stopped halfway, the next run goes on from there. */
     void copy(File base, long free, Progress p) throws IOException {
         new File(base, "hdd1").mkdirs();        // the game's cache drive; first, because the last file means "ready"
-        List<Item> todo = missing(items, base);
+        File updates = new File(base, "update");
+        List<Item> todo = missing(items, base), fetch = new ArrayList<>();
         List<Source> from = new ArrayList<>();
         List<String> absent = new ArrayList<>(), damaged = new ArrayList<>();
-        long total = 0, done = 0;
+        boolean unpack = false;
+        long total = 0;
         for (Item i : todo) {
             Source s = find(i.path);
+            if (s != null && !i.path.startsWith(DISC) && !i.sizeOk(s.size())) s = null;     // Sony's own is right
             from.add(s);
             total += i.size;
             free += new File(base, i.path + ".part").length();      // left by a killed import, about to be overwritten
-            if (s == null) absent.add(i.path);
+            if (s == null && !i.path.startsWith(DISC)) unpack = true;
+            else if (s == null) absent.add(i.path);
             else if (!i.sizeOk(s.size())) damaged.add(i.path);
         }
         if (!absent.isEmpty()) throw new Problem(incomplete(absent));
         if (!damaged.isEmpty()) throw new Problem(some(damaged) + " of another size than on the original. Copy your dump again.");
+        List<Item> pkgs = unpack ? downloads.subList(2, downloads.size()) : List.of();
+        for (Item d : pkgs) {
+            File f = new File(updates, new Download(d).name());
+            free += new File(f + ".part").length();
+            if (d.sizeOk(f.length())) continue;
+            fetch.add(d);
+            total += d.size;
+        }
         long need = total + (512L << 20);
         if (need > free) throw new Problem("Not enough space: " + size(need) + " needed, " + size(free) + " free.");
 
-        byte[] buffer = new byte[1 << 20];
-        for (int n = 0; n < todo.size(); n++) {
-            Item i = todo.get(n);
-            File target = new File(base, i.path), part = new File(base, i.path + ".part");
-            File folder = target.getParentFile();
-            if (!folder.isDirectory() && !folder.mkdirs()) throw new IOException("Cannot create " + folder);
-            boolean good = false;
-            try {
-                MessageDigest digest = MessageDigest.getInstance("SHA-256");
-                try (InputStream in = from.get(n).open(); FileOutputStream out = new FileOutputStream(part)) {
-                    for (int got; (got = in.read(buffer)) >= 0; ) {
-                        if (p.cancelled()) throw new Problem("Stopped. Choose the folder again to go on from here.");
-                        out.write(buffer, 0, got);
-                        digest.update(buffer, 0, got);
-                        p.update(target.getName(), done += got, total);
-                    }
-                    out.getFD().sync();
+        long[] done = { 0 };
+        if (unpack) {
+            Ps3Files.Keys keys = new Ps3Files.Keys(small(downloads.get(0)), small(downloads.get(1)));       // never stored
+            for (Item d : fetch) save(d, packages.getOrDefault(d, new Download(d)), new File(updates, new Download(d).name()), p, done, total);
+            for (Item d : pkgs) open.add(0, new Ps3Files.Pkg(new FileInputStream(new File(updates, new Download(d).name())).getChannel(), keys));
+            for (int n = 0; n < todo.size(); n++) {
+                if (from.get(n) != null) continue;
+                String path = todo.get(n).path, packed = path.equals(PROGRAM) ? ENCRYPTED : path.substring(UPDATE.length());
+                for (Ps3Files.Pkg k : open) {       // newest first
+                    if (!k.files.containsKey(packed)) continue;
+                    from.set(n, new Unpacked(k, packed, keys));
+                    break;
                 }
-                if (i.fixed() && !hex(digest.digest()).equals(i.sha256))
-                    throw new Problem(some(List.of(i.path)) + " not the same as on the original: damaged, or changed. Copy your dump again.");
-                if (!part.renameTo(target)) throw new IOException("Cannot write " + target);
-                good = true;
-            } catch (NoSuchAlgorithmException e) {
-                throw new IOException(e);       // every Android has SHA-256
-            } finally {
-                if (!good) part.delete();
+                if (from.get(n) == null) throw new IOException(path + " is not in the update");
             }
+        }
+        for (int n = 0; n < todo.size(); n++) save(todo.get(n), from.get(n), new File(base, todo.get(n).path), p, done, total);
+        for (Ps3Files.Pkg k : open) k.close();
+        File[] left = updates.listFiles();      // also what a stopped import downloaded and this one did not need
+        if (left != null) for (File f : left) f.delete();
+        updates.delete();
+    }
+
+    /** A file only gets its name when its hash is right. */
+    private static void save(Item i, Source from, File target, Progress p, long[] done, long all) throws IOException {
+        File part = new File(target + ".part"), folder = target.getParentFile();
+        if (!folder.isDirectory() && !folder.mkdirs()) throw new IOException("Cannot create " + folder);
+        String shown = target.getName().endsWith(".pkg") ? "The official update, from Sony" : target.getName();
+        boolean good = false;
+        try {
+            MessageDigest digest = sha256();
+            try (FileOutputStream out = new FileOutputStream(part)) {
+                from.copyTo(new OutputStream() {
+                    @Override public void write(int b) throws IOException { write(new byte[] { (byte) b }, 0, 1); }
+
+                    @Override public void write(byte[] b, int at, int count) throws IOException {
+                        if (p.cancelled()) throw new Problem("Stopped. Choose the folder again to go on from here.");
+                        try {
+                            out.write(b, at, count);
+                        } catch (IOException e) {
+                            throw new Problem("Could not save " + shown + ". Is this device full? Choose the folder again to go on from here.\n(" + e.getMessage() + ")");
+                        }
+                        digest.update(b, at, count);
+                        p.update(shown, done[0] += count, all);
+                    }
+                });
+                out.getFD().sync();
+            }
+            if (i.fixed()) check(i, from, digest.digest());
+            if (!part.renameTo(target)) throw new IOException("Cannot write " + target);
+            good = true;
+        } finally {
+            if (!good) part.delete();
+        }
+    }
+
+    private static String small(Item i) throws IOException {
+        ByteArrayOutputStream all = new ByteArrayOutputStream();
+        Source from = new Download(i);
+        from.copyTo(all);
+        check(i, from, sha256().digest(all.toByteArray()));
+        return new String(all.toByteArray(), StandardCharsets.UTF_8);
+    }
+
+    private static void check(Item i, Source from, byte[] digest) throws Problem {
+        if (hex(digest).equals(i.sha256)) return;
+        if (from instanceof Download)
+            throw new Problem(from.name() + " did not arrive as it should. Check your internet connection, then choose the folder again to go on from here.");
+        throw new Problem(from.name() + " is not the same as the original: damaged, or changed. "
+                + (i.path.startsWith(DISC) ? "Copy your disc again." : "Remove it from your folder, and the app downloads the right one."));
+    }
+
+    private static MessageDigest sha256() {
+        try {
+            return MessageDigest.getInstance("SHA-256");
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);     // every Android has it
         }
     }
 
     private String incomplete(List<String> absent) {
         List<String> parts = new ArrayList<>(notes);
-        if (disc == null && any(absent, DISC)) parts.add("No disc copy: a folder PS3_GAME with PARAM.SFO and USRDIR in it.");
-        if (update == null && any(absent, UPDATE)) parts.add("No installed update " + VERSION + ": RPCS3's folder dev_hdd0/game/" + TITLE + ".");
-        if (program == null && absent.contains(PROGRAM)) parts.add("No program: EBOOT.elf, decrypted with RPCS3 from the update's EBOOT.BIN.");
-        absent.removeIf(path -> disc == null && path.startsWith(DISC) || update == null && path.startsWith(UPDATE) || path.equals(PROGRAM));
-        if (!absent.isEmpty()) parts.add(some(absent) + " missing from your copy.");
+        if (disc == null) parts.add("No disc copy: a decrypted disc image (.iso), or the folder PS3_GAME.");
+        else parts.add(some(absent) + " missing from your copy.");
         return String.join("\n", parts);
-    }
-
-    private static boolean any(List<String> paths, String prefix) {
-        for (String s : paths) if (s.startsWith(prefix)) return true;
-        return false;
     }
 
     private static String some(List<String> paths) {
@@ -214,16 +391,15 @@ final class GameImport {
 
     /** The text values of a PARAM.SFO (scripts/sfo.py has the layout); none when it is damaged. */
     private static Map<String, String> sfo(Source file) throws IOException {
-        ByteArrayOutputStream all = new ByteArrayOutputStream();
-        try (InputStream in = file.open()) {
-            byte[] b = new byte[4096];
-            for (int n; all.size() < 1 << 16 && (n = in.read(b)) >= 0; ) all.write(b, 0, n);
-        }
-        byte[] d = all.toByteArray();
         Map<String, String> out = new HashMap<>();
+        if (file.size() > 1 << 16) return out;
+        ByteArrayOutputStream all = new ByteArrayOutputStream();
+        file.copyTo(all);
+        byte[] d = all.toByteArray();
         try {
             if (le(d, 0, 4) != 0x46535000) return out;
             int keys = le(d, 8, 4), values = le(d, 12, 4), count = le(d, 16, 4);
+            if (keys < 0 || values < 0) return out;     // the game's own reader would trip over it
             for (int i = 0, at = 20; i < count; i++, at += 16)
                 if (le(d, at + 2, 2) != 0x0404) out.put(text(d, keys + le(d, at, 2)), text(d, values + le(d, at + 12, 4)));
         } catch (IndexOutOfBoundsException e) {

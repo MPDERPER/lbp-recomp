@@ -53,7 +53,7 @@ For Android, continue with:
 2. `powershell -File scripts/sdk_packages.ps1`. Running it accepts Google's Android SDK terms, so read them first.
 3. `powershell -File scripts/build-android.ps1`. The app needs an ARMv8.2 phone with dotprod and rcpc, roughly Snapdragon 855 or newer.
 4. `adb install -r` the APK and launch it once.
-5. Open the app. It asks for one folder with your own copy: `PS3_GAME`, the installed update `BCUS98208` from RPCS3's `dev_hdd0/game`, and the decrypted `EBOOT.elf`. It checks every file, copies them (7.6 GB) and shows Play. For development, `scripts/push_android.sh` does the same over USB, and `scripts/run_android.sh` starts the game and saves its log.
+5. Open the app. It asks for a folder with a decrypted copy of your own disc: one `.iso`, or the folder `PS3_GAME`. It downloads the official update from Sony (0.4 GB) and unpacks it, with keys it reads from RPCS3's public source code and does not keep. It checks every file, copies them (7.6 GB) and shows Play. For development, `scripts/push_android.sh` does the same over USB, and `scripts/run_android.sh` starts the game and saves its log.
 
 There are no prebuilt downloads yet.
 

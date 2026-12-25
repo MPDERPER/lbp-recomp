@@ -399,6 +399,65 @@ index 00000000..d4437f84
 +    const u64 args[8] = {CELL_SEARCH_EVENT_INITIALIZE_RESULT, CELL_OK, 0, userData, 0, 0, 0, 0};
 +    return cellSysutilQueueGuestCallbackArgs(func, args);
 +}
+diff --git a/libs/network/cellHttp.c b/libs/network/cellHttp.c
+index 098606b7..71527021 100644
+--- a/libs/network/cellHttp.c
++++ b/libs/network/cellHttp.c
+@@ -8,6 +8,7 @@
+ 
+ #include "../../runtime/memory/vm_watch_hooks.h"
+ #include "cellHttp.h"
++#include "cellNetCtl.h"
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
+@@ -484,6 +485,13 @@ s32 cellHttpSendRequest(CellHttpTransId transId, const void* buf, u32 size,
+     printf("[cellHttp] SendRequest(trans=%u, %s %s, bodySize=%u)\n",
+            transId, t->method, t->url, size);
+ 
++    /* Offline (the default) means no packet leaves, whatever the title tries. */
++    if (!ps3_netctl_online()) {
++        printf("[cellHttp]   offline: not sent\n");
++        if (sent) vm_write32((u32)(uintptr_t)sent, (u32)0);
++        return CELL_HTTP_ERROR_CONNECTION_FAILED;
++    }
++
+     /* Close any previously open socket (re-send scenario) */
+     http_close_slot_socket(t);
+ 
+diff --git a/libs/network/cellNet.c b/libs/network/cellNet.c
+index e02bd241..2448c58c 100644
+--- a/libs/network/cellNet.c
++++ b/libs/network/cellNet.c
+@@ -6,6 +6,7 @@
+  */
+ 
+ #include "cellNet.h"
++#include "cellNetCtl.h"
+ #include <stdio.h>
+ #include <string.h>
+ #include "../../runtime/ppu/ppu_memory.h"   /* vm_write*: guest EA -> host, byte-swapped */
+@@ -125,7 +126,7 @@ s32 cellNetResolverStartAsynDNS(u32 resolver_id, const char* hostname,
+     hints.ai_family = AF_INET;
+     hints.ai_socktype = SOCK_STREAM;
+ 
+-    int rc = getaddrinfo(hostname, NULL, &hints, &result);
++    int rc = ps3_netctl_online() ? getaddrinfo(hostname, NULL, &hints, &result) : -1;
+     if (rc == 0 && result) {
+         struct sockaddr_in* sin = (struct sockaddr_in*)result->ai_addr;
+         u32 resolved = sin->sin_addr.s_addr;
+diff --git a/libs/network/cellNetCtl.c b/libs/network/cellNetCtl.c
+index 8b002ffe..ba6cff65 100644
+--- a/libs/network/cellNetCtl.c
++++ b/libs/network/cellNetCtl.c
+@@ -225,6 +225,7 @@ s32 cellNetCtlGetInfo(s32 code, CellNetCtlInfo* info)
+         break;
+ 
+     case CELL_NET_CTL_INFO_IP_ADDRESS:
++        if (!netctl_online()) return CELL_NET_CTL_ERROR_NOT_INITIALIZED;   /* no name lookup offline */
+         netctl_get_host_ip(info->ip_address, sizeof(info->ip_address));
+         break;
+ 
 diff --git a/libs/spurs/cellSpurs.c b/libs/spurs/cellSpurs.c
 index 1d3c7272..af726f77 100644
 --- a/libs/spurs/cellSpurs.c
