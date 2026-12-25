@@ -693,7 +693,7 @@ Not checked: sound by ear in these runs, the fixes played by hand.
 
 ### Heat and CPU load (2026-12-25) - Thor 3.2 -> 2.0 cores busy, about 91 -> 74 C at the hottest sensor
 
-The CPU was never at 100 %. In the introduction level the whole chip was 53-57 % busy and the graphics chip 32 %. The rings on the Thor's second screen show clock speed, not load. The CPU clocks on this Thor stay high even with no game running (2.7 GHz on the middle cores, which can go down to 0.5): something in the device's own settings holds them there. That is not ours to change; everything below was measured with it.
+The CPU was never at 100 %. In the introduction level the whole chip was 53-57 % busy and the graphics chip 32 %. The rings on the Thor's second screen show clock speed, not load. The CPU clocks on this Thor stay high even with no game running; see "Why the clocks never drop" below. That is not ours to change; everything below was measured with it.
 
 Same scripted run, power taken from the battery (the USB cable feeds a part that is not in these numbers, so the difference counts, not the absolute value):
 
@@ -719,3 +719,20 @@ Picture and speed with this build: the whole tutorial and the Pod recorded, 72 p
 One run in between was slow, 26-28 fps with 2.7 cores busy, just after somebody touched the second screen; two more runs directly after each other, without cooling, were at 30 fps again. Cause unknown.
 
 Not checked: smoke that can really be seen (none in the tutorial), other levels, playing by hand, the Windows version of this change (its changed parts compile, the full build was still running), battery life on its own without the cable.
+
+#### Why the clocks never drop (2026-12-25), read only, nothing changed on the device
+
+With the game closed and the chip about 10 % busy, every sample was the same: cores 0-2 at 2016 MHz, 3-6 at 2707, core 7 at 1843, graphics 401, memory 4224. There are two separate holds.
+
+1. Proven: AYN's own system service `pservice`. Every 10 s it writes lowest allowed clocks, also in the lowest mode, "Standard" (`cpu_init boot_completed cpugpumode=0` in the log, the values in its program code, the change times of the files):
+
+| Mode | cores 0-2 | cores 3-6 | core 7 | graphics | memory |
+|---|---|---|---|---|---|
+| 0 Standard (set now) | 902 MHz | 1651 | 1843 | 401 | 4224, its top |
+| 1 | 1229 | 2054 | 2477 | 550 | 4224 |
+| 2 | 2016, the top | 2803, the top | 3187, the top | 615 | 4224 |
+| Qualcomm's boot script, for comparison | 557 | 538 | 749 | - | - |
+
+That explains core 7, the graphics chip and the memory in full. The graphics chip is not stuck: 401 MHz is the lowest it may go, it may go up to 680, and the game never needed more.
+
+2. Not found: who holds cores 0-6 higher still. Qualcomm's performance driver carries a request for the highest normal clock on cores 0-6 and none for core 7 (`msm_performance/cpu_min_freq`), since the first half minute after the restart. Looked at and not matching: ClusterTune (its app does not contain this file's name), Qualcomm's Performance Mode app (asks for 1785/800/1670), the boot scripts, the Wi-Fi helper `cnss-daemon` (can ask for one group or all three, not these two), all boost tables. Naming the program that asked needs root.
