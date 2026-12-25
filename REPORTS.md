@@ -746,3 +746,25 @@ That explains core 7, the graphics chip and the memory in full. The graphics chi
 How the panel causes it, by itself or through the display software, is not known. Ruled out on the way: ClusterTune (on Stock, no minimum set, and the request stayed when it was stopped), o2ptweaks, Qualcomm's Performance Mode app, the boot scripts, the Wi-Fi helper.
 
 The panel was very likely open during the measurements above, since the high clocks were there in all of them. With it closed the game may run cooler; not measured yet.
+
+### Touch controls (2026-12-25) - built, tested on the Thor, not yet on a phone
+
+An on-screen PS3 pad: left stick, d-pad, the four face buttons, L1-L3, R1-R3, Select and Start. It shows itself while no controller is connected and hides while one is. `LBP_TOUCH=0` in `env.txt` turns it off, `2` shows it always.
+
+- **Not a port of RACiT's C code, as the plan said.** RACiT draws its pad inside the Vulkan backend. Here it is an Android view on top of the game (`TouchPad.java`, rules in `TouchLayout.java`), so the drawing code is untouched and a hidden pad draws nothing. Layout, sizes, colours and stick feel are RACiT's (MIT, credited). `cellPad_set_touch` in the patch hands the state to the game as one 64-bit value.
+- **Changed for LittleBigPlanet:** R1 (grab) sits by the right thumb. The right half of the screen is a stick that stays where the thumb holds it, not a camera drag, because the game uses it to move and turn objects. The "fire and aim" button is gone.
+
+| Check | Result |
+|---|---|
+| Every button tapped on the Thor (`LBP_TOUCH=2`), 150 ms and the shortest tap `input` makes | 16 of 16 arrive with the right code, both times |
+| In the game | START opens the pause menu, the drawn stick follows the finger |
+| Built-in controls connected, automatic mode | "Odin Controller" on port 0, pad hidden |
+| Speed in the Pod, pad shown / hidden | 29.8-30.2 / 29.8 fps |
+| `scripts/test_touch.sh` (layout and finger rules, on the PC) | 213 checks pass, at 4:3, 16:9 and 20:9 |
+| The six `test_pad_*` tests, run on the Thor | pass |
+
+Two reviewers read the code; their four findings are fixed: a tap between two pad reads was lost, a remote or a keyboard with only direction keys counted as a controller and would have hidden the pad, a thumb landing between two buttons became the right stick, and a resting thumb redrew the pad for nothing.
+
+Not checked: a real phone (the pad's size under real thumbs, several fingers at once outside the PC test, the back gesture at the screen edge), playing a level by touch, and power use with the pad shown. Size and opacity settings come with Gate 4.
+
+**Signed off by the project owner on 2026-12-25, not tested by these scripts:** their own playthrough of the introduction level on the Thor, and the Windows check of the fix for boots that quit while loading. Open in Gate 3 after this: a test on a phone.

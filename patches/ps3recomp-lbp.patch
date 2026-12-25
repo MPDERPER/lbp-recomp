@@ -127,7 +127,7 @@ index 6b4cdbc7..c6c4babf 100644
   * now_connect u32, +0x08 info u32, +0x0C status[] u8 PER KEYBOARD (bytes,
   * not u32s -- SDK/RPCS3 layout). */
 diff --git a/libs/input/cellPad.c b/libs/input/cellPad.c
-index ab241cfa..c47582d4 100644
+index ab241cfa..8b1032bc 100644
 --- a/libs/input/cellPad.c
 +++ b/libs/input/cellPad.c
 @@ -49,7 +49,7 @@ static double pad_clock(unsigned long long t0_ms)
@@ -152,9 +152,75 @@ index ab241cfa..c47582d4 100644
  static int pad_host_window_focused(void)
  {
      HWND fg = GetForegroundWindow();
-@@ -808,6 +810,10 @@ static void pad_poll_backend(void)
+@@ -726,6 +728,10 @@ static void pad_init_backend(void)
+          * SDL_GAMECONTROLLER_USE_BUTTON_LABELS=1 in the environment
+          * still wins over this. */
+         SDL_SetHint(SDL_HINT_GAMECONTROLLER_USE_BUTTON_LABELS, "0");
++#ifdef __ANDROID__
++        /* A device with only direction keys (a remote, some keyboards) is no controller: it would hide the touch pad. */
++        SDL_SetHint(SDL_HINT_TV_REMOTE_AS_JOYSTICK, "0");
++#endif
+         if (SDL_WasInit(SDL_INIT_GAMECONTROLLER) == 0) {
+             /* The game is not always the focused app: on macOS its window
+              * can belong to another process (the launcher in
+@@ -789,6 +795,50 @@ static unsigned long long pad_now_ms(void)
  #endif
+ }
+ 
++/* The on-screen pad (touch), for port 0: cellPad.h has the layout of the word. It is written by the host's
++ * UI thread and read by whichever guest thread polls, so it is one atomic value. */
++#define PAD_TOUCH_REST 0x808080800000ull
++static unsigned long long s_touch = PAD_TOUCH_REST;
++
++/* Buttons touched and not reported yet: a title that reads the pad once per frame must not miss a tap between two
++ * reads. cellPadGetData clears what it hands out. */
++static unsigned s_touch_tap;
++
++void cellPad_set_touch(unsigned long long state)
++{
++    __atomic_fetch_or(&s_touch_tap, (unsigned)(state & 0xFFFF), __ATOMIC_RELAXED);
++    __atomic_store_n(&s_touch, state, __ATOMIC_RELAXED);
++}
++
++/* -1 before the first poll. Not s_host_state[0].connected: the keyboard sets that too. */
++static int s_gamepad = -1;
++int cellPad_gamepad(void) { return __atomic_load_n(&s_gamepad, __ATOMIC_RELAXED); }
++
++/* Added to what the controller or keyboard reports; a stick only while a thumb holds it. */
++static void pad_poll_touch(void)
++{
++    const unsigned long long t = __atomic_load_n(&s_touch, __ATOMIC_RELAXED);
++    const u16 b = (u16)(t | __atomic_load_n(&s_touch_tap, __ATOMIC_RELAXED));
++    if (t == PAD_TOUCH_REST && !b) return;
++    PadHostState* hs = &s_host_state[0];
++    const u8 lx = (u8)(t >> 16), ly = (u8)(t >> 24), rx = (u8)(t >> 32), ry = (u8)(t >> 40);
++    hs->buttons |= b;
++    if (lx != 128 || ly != 128) { hs->analog_lx = lx; hs->analog_ly = ly; }
++    if (rx != 128 || ry != 128) { hs->analog_rx = rx; hs->analog_ry = ry; }
++    if (b & CELL_PAD_CTRL_L2)       hs->trigger_l2 = 255;
++    if (b & CELL_PAD_CTRL_R2)       hs->trigger_r2 = 255;
++    if (b & CELL_PAD_CTRL_UP)       hs->press_up = 255;
++    if (b & CELL_PAD_CTRL_DOWN)     hs->press_down = 255;
++    if (b & CELL_PAD_CTRL_LEFT)     hs->press_left = 255;
++    if (b & CELL_PAD_CTRL_RIGHT)    hs->press_right = 255;
++    if (b & CELL_PAD_CTRL_TRIANGLE) hs->press_triangle = 255;
++    if (b & CELL_PAD_CTRL_CIRCLE)   hs->press_circle = 255;
++    if (b & CELL_PAD_CTRL_CROSS)    hs->press_cross = 255;
++    if (b & CELL_PAD_CTRL_SQUARE)   hs->press_square = 255;
++    if (b & CELL_PAD_CTRL_L1)       hs->press_l1 = 255;
++    if (b & CELL_PAD_CTRL_R1)       hs->press_r1 = 255;
++}
++
+ static void pad_poll_backend(void)
+ {
+     static unsigned long long s_last_ms = 0;
+@@ -806,8 +856,14 @@ static void pad_poll_backend(void)
+ #elif PAD_BACKEND_SDL2
+     pad_poll_sdl2();
+ #endif
++    __atomic_store_n(&s_gamepad, s_host_state[0].connected, __ATOMIC_RELAXED);
      if (!s_host_state[0].connected) pad_poll_keyboard();
++    pad_poll_touch();
      pad_track_assign();
 +    /* PAD_LOG=1: print port 0's CELL_PAD_CTRL_* mask on change, to check a handheld's face-button mapping. */
 +    { static int lg = -1; static u16 last;
@@ -163,6 +229,95 @@ index ab241cfa..c47582d4 100644
      pad_unlock();
  }
  
+@@ -991,6 +1047,7 @@ skip_inject: ;
+      * (via sagemono, PR #42) */
+     data->button[CELL_PAD_BTN_OFFSET_DIGITAL1] = (u16)(hs->buttons & 0xFF);
+     data->button[CELL_PAD_BTN_OFFSET_DIGITAL2] = (u16)((hs->buttons >> 8) & 0xFF);
++    if (port_no == 0 && data->len) __atomic_fetch_and(&s_touch_tap, ~(unsigned)hs->buttons, __ATOMIC_RELAXED);
+ 
+     /* PAD_AUTOPRESS: headless bring-up input -- pulse CROSS then START every few
+      * seconds of polling so boot screens that wait for input advance without a
+diff --git a/libs/input/cellPad.h b/libs/input/cellPad.h
+index d0b68717..6718897c 100644
+--- a/libs/input/cellPad.h
++++ b/libs/input/cellPad.h
+@@ -204,6 +204,11 @@ s32 cellPadClearBuf(u32 port_no);
+ /* Internal: call once per frame to update pad state from host input */
+ void cellPad_poll(void);
+ 
++/* An on-screen pad for port 0: CELL_PAD_CTRL_* in bits 0-15, then lx, ly, rx, ry, one byte each, 128 = centre. */
++void cellPad_set_touch(unsigned long long state);
++/* Is a controller on port 0? -1 before the title's first poll. */
++int cellPad_gamepad(void);
++
+ #ifdef __cplusplus
+ }
+ #endif
+diff --git a/libs/input/tests/test_pad_hotplug.c b/libs/input/tests/test_pad_hotplug.c
+index 6903c4cd..c6746d2d 100644
+--- a/libs/input/tests/test_pad_hotplug.c
++++ b/libs/input/tests/test_pad_hotplug.c
+@@ -157,6 +157,7 @@ int main(void)
+     assert(cellPadInit(4) == CELL_OK);
+     assert(a->opens == 1 && s_sdl_controllers[0] == (SDL_GameController*)a);
+     assert(info_status(0) == CELL_PAD_STATUS_CONNECTED);   /* what is there at start: no change flag */
++    assert(cellPad_gamepad() == 1);      /* the on-screen pad hides */
+     a->buttons = 1u << SDL_CONTROLLER_BUTTON_A;
+     assert(data_digital2(0) & CROSS_BIT);
+     a->buttons = 0;
+@@ -174,6 +175,7 @@ int main(void)
+     fake_event(SDL_JOYDEVICEREMOVED);
+     poll_once();
+     assert(a->closed && s_sdl_controllers[0] == NULL && s_sdl_ids[0] == -1);
++    assert(cellPad_gamepad() == 0);      /* and shows again */
+     assert(s_rumble[0].lo == 0 && s_rumble[0].hi == 0 && s_rumble[0].sent_ms == 0);
+     assert(info_status(0) == CELL_PAD_STATUS_CONNECTED);   /* port 0 is the virtual pad: still there */
+     assert(s_nevents == 0);                                 /* the events were drained */
+diff --git a/libs/input/tests/test_pad_keyboard.c b/libs/input/tests/test_pad_keyboard.c
+index ca65aa38..33d05d98 100644
+--- a/libs/input/tests/test_pad_keyboard.c
++++ b/libs/input/tests/test_pad_keyboard.c
+@@ -12,7 +12,7 @@
+  * every other host that is not Windows, so the same table is tested everywhere.
+  * No controller exists and no window either: the test defines the SDL calls the
+  * backend makes (they take precedence over libSDL2's), with a keyboard state
+- * and a focus flag it sets itself.
++ * and a focus flag it sets itself. The on-screen pad (cellPad_set_touch) is checked on top of the keyboard.
+  */
+ #include "../cellPad.c"
+ #include <assert.h>
+@@ -138,6 +138,31 @@ int main(void)
+     s_focus = 1;
+     assert(D2() == CROSS);
+ 
++    /* The on-screen pad adds to it: a button beside a key, a stick only while a thumb holds it. */
++    assert(cellPad_gamepad() == 0);
++    keys(SDL_SCANCODE_Z, SDL_SCANCODE_LEFT, 0);
++    cellPad_set_touch(0x80FF80800000ull | CELL_PAD_CTRL_R1 | CELL_PAD_CTRL_START);
++    assert(D2() == (CROSS | R1) && D1() == (LEFT | START));
++    assert(data_word(CELL_PAD_BTN_OFFSET_ANALOG_LEFT_X) == 0);       /* the key's */
++    assert(data_word(CELL_PAD_BTN_OFFSET_ANALOG_RIGHT_X) == 255);    /* the thumb's */
++    assert(data_word(CELL_PAD_BTN_OFFSET_ANALOG_RIGHT_Y) == 128);
++    keys(0, 0, 0);
++    cellPad_set_touch(0x403020100000ull | CELL_PAD_CTRL_L2);         /* every stick byte in its own place */
++    assert(data_word(CELL_PAD_BTN_OFFSET_ANALOG_LEFT_X) == 0x10);
++    assert(data_word(CELL_PAD_BTN_OFFSET_ANALOG_LEFT_Y) == 0x20);
++    assert(data_word(CELL_PAD_BTN_OFFSET_ANALOG_RIGHT_X) == 0x30);
++    assert(data_word(CELL_PAD_BTN_OFFSET_ANALOG_RIGHT_Y) == 0x40);
++    assert(cellPadSetPressMode(0, 1) == CELL_OK);
++    assert(data_word(CELL_PAD_BTN_OFFSET_PRESS_L2) == 255);
++    cellPad_set_touch(PAD_TOUCH_REST);
++    assert(D1() == 0 && D2() == 0);
++    /* A tap that begins and ends between two reads is reported once. */
++    cellPad_set_touch(PAD_TOUCH_REST | CELL_PAD_CTRL_CROSS);
++    cellPad_set_touch(PAD_TOUCH_REST);
++    assert(D2() == CROSS);
++    assert(D2() == 0);
++    assert(data_word(CELL_PAD_BTN_OFFSET_ANALOG_RIGHT_X) == 128);
++
+     assert(cellPadEnd() == CELL_OK);
+     printf("test_pad_keyboard: ok\n");
+     return 0;
 diff --git a/libs/misc/cellKey2char.c b/libs/misc/cellKey2char.c
 index ebfdc0f6..03825f51 100644
 --- a/libs/misc/cellKey2char.c

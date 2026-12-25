@@ -636,6 +636,7 @@ int main(int argc, char** argv)
  * -----------------------------------------------------------------------*/
 #include <SDL.h>
 #include <android/log.h>
+#include <jni.h>
 #include <pthread.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -651,6 +652,12 @@ static void* lbp_log_pump(void* fdp)   /* stdout+stderr -> log.txt and logcat (t
     }
     return NULL;
 }
+
+/* TouchPad.java, the on-screen pad. */
+extern "C" int  cellPad_gamepad(void);
+extern "C" void cellPad_set_touch(unsigned long long state);
+extern "C" JNIEXPORT jint JNICALL Java_com_lbp_recomp_TouchPad_nativeGamepad(JNIEnv*, jclass) { return cellPad_gamepad(); }
+extern "C" JNIEXPORT void JNICALL Java_com_lbp_recomp_TouchPad_nativeSetTouch(JNIEnv*, jclass, jlong state) { cellPad_set_touch((unsigned long long)state); }
 
 static void* lbp_game_thread(void* argv)
 {
