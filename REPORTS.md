@@ -718,7 +718,7 @@ Picture and speed with this build: the whole tutorial and the Pod recorded, 72 p
 
 One run in between was slow, 26-28 fps with 2.7 cores busy, just after somebody touched the second screen; two more runs directly after each other, without cooling, were at 30 fps again. Cause unknown.
 
-Not checked: smoke that can really be seen (none in the tutorial), other levels, playing by hand, the Windows version of this change (its changed parts compile, the full build was still running), battery life on its own without the cable.
+Not checked: smoke that can really be seen (none in the tutorial), other levels, playing by hand, the Windows version of this change (it builds, not started yet), battery life on its own without the cable.
 
 #### Why the clocks never drop (2026-12-25), read only, nothing changed on the device
 
@@ -735,4 +735,14 @@ With the game closed and the chip about 10 % busy, every sample was the same: co
 
 That explains core 7, the graphics chip and the memory in full. The graphics chip is not stuck: 401 MHz is the lowest it may go, it may go up to 680, and the game never needed more.
 
-2. Not found: who holds cores 0-6 higher still. Qualcomm's performance driver carries a request for the highest normal clock on cores 0-6 and none for core 7 (`msm_performance/cpu_min_freq`), since the first half minute after the restart. Looked at and not matching: ClusterTune (its app does not contain this file's name), Qualcomm's Performance Mode app (asks for 1785/800/1670), the boot scripts, the Wi-Fi helper `cnss-daemon` (can ask for one group or all three, not these two), all boost tables. Naming the program that asked needs root.
+2. Proven later the same day: AYN's own panel on the second screen, the one with the clock rings (`com.odin.dualscreen.assistant`). While it is visible, Qualcomm's performance driver carries a request for the highest normal clock on cores 0-6 (`msm_performance/cpu_min_freq` 2016 and 2707 MHz). After a restart the request was gone for as long as the panel stayed hidden. Then the user opened and closed it while a script noted both, with the background video running all the time:
+
+| Panel | Opened | Closed | Cores 3-6, open | closed |
+|---|---|---|---|---|
+| already open | - | 17:40:54 | 2707 MHz | 1651 |
+| 1 | 17:41:01 | 17:41:09 | 2707 | 1651 |
+| 2 | 17:41:27 | 17:41:31 | 2707 | 1651 |
+
+How the panel causes it, by itself or through the display software, is not known. Ruled out on the way: ClusterTune (on Stock, no minimum set, and the request stayed when it was stopped), o2ptweaks, Qualcomm's Performance Mode app, the boot scripts, the Wi-Fi helper.
+
+The panel was very likely open during the measurements above, since the high clocks were there in all of them. With it closed the game may run cooler; not measured yet.
