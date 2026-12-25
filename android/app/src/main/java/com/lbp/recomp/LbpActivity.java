@@ -11,9 +11,9 @@ import org.libsdl.app.SDLActivity;
 public class LbpActivity extends SDLActivity {
     @Override protected void onCreate(Bundle state) {
         new Saves(getExternalFilesDir(null));       // finishes a restore that was cut off
-        int times = new Settings(getExternalFilesDir(null)).get(Settings.Key.LBP_RESOLUTION);
+        int percent = new Settings(getExternalFilesDir(null)).get(Settings.Key.LBP_RESOLUTION);
         try {
-            Os.setenv("PS3RECOMP_VK_RES_SCALE", String.valueOf(times), true);     // env.txt still wins (game/main.cpp)
+            Os.setenv("PS3RECOMP_VK_RES_SCALE", String.valueOf(percent / 100f), true);     // env.txt still wins (game/main.cpp)
         } catch (ErrnoException e) {
             Log.w("lbp", "resolution stays 1280x720", e);
         }

@@ -32,10 +32,12 @@ final class SettingsTest {
         s.set(Key.LBP_TOUCH_SIZE, 85);
         s.save();
         eq("other lines are kept, ours are there once", List.of("# mine é", "LATER=1.5", "no sign",
-                "LBP_RESOLUTION=1", "LBP_TOUCH=2", "LBP_TOUCH_SIZE=85", "LBP_TOUCH_OPACITY=100", "LBP_TOUCH_INSET=0"),
+                "LBP_RESOLUTION=100", "LBP_TOUCH=2", "LBP_TOUCH_SIZE=85", "LBP_TOUCH_OPACITY=100", "LBP_TOUCH_INSET=0"),
                 Files.readAllLines(file, StandardCharsets.UTF_8));
         eq("saved and read again", 85, new Settings(folder).get(Key.LBP_TOUCH_SIZE));
         eq("no half file left", 1, folder.list().length);
+        Files.write(file, List.of("LBP_RESOLUTION=2"));
+        eq("double resolution of an older version", 200, new Settings(folder).get(Key.LBP_RESOLUTION));
         Files.delete(file);
         Files.delete(folder.toPath());
         System.out.println("PASS SettingsTest, " + checks + " checks");

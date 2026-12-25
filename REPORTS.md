@@ -889,6 +889,8 @@ Not built: hiding single button groups and raising the lower buttons, which RACi
 
 ### Double resolution (2026-12-25) - built, tested on the PC and the Thor
 
+*Replaced later the same day by six sizes that change only the height: see "Six resolutions" below. The numbers here are of the old way, which drew 2560 wide.*
+
 Settings has a "Picture" part with one choice: normal (1280 x 720, as on the PS3) or double (1280 x 1440). It is off by default and is used the next time the game starts; the screen says to close a game that is still open first, because Play goes back to it.
 
 - **How:** the engine keeps thinking in the game's sizes. Only the Vulkan layer makes every picture it draws into twice as large each way, and scales drawing areas, clears and copies to match. After RACiT's `RACACIT_RES_SCALE` (MIT); here `PS3RECOMP_VK_RES_SCALE`, which the app sets from `LBP_RESOLUTION` in `settings.txt`.
@@ -985,3 +987,14 @@ The launcher is now a real main menu in the look the owner chose ("B, paper"): t
 Two reviewers and a checker found ten separate problems, all fixed. The ones that mattered most: a crash when Android had closed the launcher behind the folder picker, Play or a second restore during a restore, and a controller that got stuck after touching a page open.
 
 Not checked: a real phone or tablet, Android versions other than 13, a screen reader, and the frame rate again (the game's own code did not change; the app is now marked as a game for Android).
+
+### Six resolutions, and Settings in paper (2026-12-25) - built, sizes NOT tested
+
+Settings now offers 0.5x, 0.75x, 1x, 1.25x, 1.5x and 2x: 360, 540, 720, 900, 1080 and 1440 rows. The picture is always 1280 wide. 1x stays the normal choice.
+
+- **Why only the height:** LBP keeps two samples of each pixel side by side and reads one a fixed step beside the other. A width in between mixed them up, which gave the stripes in the pod's windows at 50, 75 and 150 %. The game's last step also makes every picture 1280 columns wide, so extra width was never visible. With the width left alone, that cause is gone.
+- **What follows from it:** 2x draws half the pixels it drew before for the same 1280 x 1440, so it should be lighter than in the table above. That is expected, not measured.
+- **How:** `PS3RECOMP_VK_RES_SCALE` takes 0.5 to 4 in steps of a quarter. The picture is still shown in 16:9. `settings.txt` holds a percentage (`LBP_RESOLUTION=150`); an older `2` still means double.
+- **Settings has the launcher's look:** the choices and sliders are paper too. The chosen one is coloured, the others are cream. Seen once on the Thor with a touch; not tried with a controller or on a small screen.
+
+**Not tested, by the owner's choice:** no size was run, on the PC or on the Thor, and that includes 1x with this code. The drawing test and the shader test were adapted to the new sizes but not run; neither was the `settings.txt` test. Look first at: the pod's windows, shadows (coarser below 1x), stickers (their sheet gets fewer rows below 1x) and the speed at each size.

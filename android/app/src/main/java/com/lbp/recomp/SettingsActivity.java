@@ -1,13 +1,16 @@
 package com.lbp.recomp;
 
 import android.app.Activity;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.LayerDrawable;
+import android.graphics.drawable.StateListDrawable;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
-import android.widget.CheckBox;
 import android.widget.LinearLayout;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
@@ -22,8 +25,6 @@ import java.io.IOException;
 
 /** The resolution, and the touch controls' settings with the pad beside them as the game will draw it. Every change is saved at once: the game may be on the other screen. */
 public class SettingsActivity extends Activity {
-    private static final String[] MODES = { "Off", "Automatic", "Always" };     // by the value of LBP_TOUCH
-
     private Settings settings;
     private TouchPad pad;
     private int gap;
@@ -33,36 +34,19 @@ public class SettingsActivity extends Activity {
         settings = new Settings(getExternalFilesDir(null));
         gap = Math.round(16 * getResources().getDisplayMetrics().density);
         pad = new TouchPad(this, true);
-        pad.setBackgroundColor(0xFF6B7F8C);
+        pad.setBackground(new Paper(this, Paper.BLUE));
 
         LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
         list.setPadding(gap, gap, gap, gap);
         heading(list, "Picture", Paper.BLUE);
-        CheckBox twice = new CheckBox(this);
-        twice.setText("Double resolution (1280 x 1440)");
-        twice.setTextSize(16);
-        twice.setChecked(settings.get(Key.LBP_RESOLUTION) == 2);
-        twice.setOnCheckedChangeListener((box, on) -> change(Key.LBP_RESOLUTION, on ? 2 : 1));
-        list.addView(twice);
-        text(list, "Sharper from top to bottom, not from side to side. Warmer and maybe slower. If the game is still open, close it first.", 14, 0xFFE8DCC8);
+        RadioGroup sizes = choices(list, Key.LBP_RESOLUTION, Paper.BLUE, new int[] { 50, 75, 100, 125, 150, 200 },
+                "0.5x\n360", "0.75x\n540", "1x\n720", "1.25x\n900", "1.5x\n1080", "2x\n1440");
+        text(list, "The small number is the picture's height. It is always 1280 wide, as the game draws it. "
+                + "Higher is sharper, but warmer and maybe slower. Lower is cooler, but coarser. If the game is still open, close it first.", 28);
         heading(list, "Touch controls", Paper.GREEN);
-        RadioGroup modes = new RadioGroup(this);
-        modes.setOrientation(LinearLayout.HORIZONTAL);
-        for (int mode : new int[] { 1, 2, 0 }) {
-            RadioButton b = new RadioButton(this);
-            b.setId(mode + 1);      // 0 is not an id
-            b.setText(MODES[mode]);
-            b.setTextSize(16);
-            b.setPadding(b.getPaddingLeft(), 0, gap, 0);
-            modes.addView(b);
-        }
-        modes.check(settings.get(Key.LBP_TOUCH) + 1);
-        modes.setOnCheckedChangeListener((group, id) -> {
-            change(Key.LBP_TOUCH, id - 1);
-        });
-        list.addView(modes);
-        text(list, "Automatic hides them while a controller is connected.", 14, 0xFFE8DCC8);
+        choices(list, Key.LBP_TOUCH, Paper.GREEN, new int[] { 1, 2, 0 }, "Automatic", "Always", "Off");
+        text(list, "Automatic hides them while a controller is connected.", 28);
         slider(list, "Size", Key.LBP_TOUCH_SIZE, 5);
         slider(list, "Visibility", Key.LBP_TOUCH_OPACITY, 5);
         slider(list, "Toward the middle", Key.LBP_TOUCH_INSET, 1);
@@ -76,10 +60,10 @@ public class SettingsActivity extends Activity {
         page.setGravity(Gravity.CENTER_VERTICAL);
         page.setFitsSystemWindows(true);
         page.setBackground(new Paper(this, 0));
-        page.addView(left, new LinearLayout.LayoutParams(0, -1, 1));
+        page.addView(left, new LinearLayout.LayoutParams(0, -1, 1.3f));
         page.addView(new Screen(), new LinearLayout.LayoutParams(0, -1, 1));
         setContentView(page);
-        twice.requestFocus();
+        sizes.requestFocus();
     }
 
     private void say(String words) { Toast.makeText(this, words, Toast.LENGTH_LONG).show(); }
@@ -91,22 +75,57 @@ public class SettingsActivity extends Activity {
         list.addView(t, -2, -2);
     }
 
-    private TextView text(LinearLayout list, String words, int size, int color) {
-        TextView t = new TextView(this);
-        t.setText(words);
-        t.setTextSize(size);
-        t.setTextColor(color);
+    private TextView text(LinearLayout list, String words, int size) {
+        TextView t = Paper.text(this, new TextView(this), words, size, Paper.PALE);
         list.addView(t);
         return t;
     }
 
+    /** Pieces of paper side by side: the chosen one is coloured, the others are cream. A name's second line is small. */
+    private RadioGroup choices(LinearLayout list, Key key, int color, int[] values, String... names) {
+        RadioGroup group = new RadioGroup(this);
+        group.setOrientation(LinearLayout.HORIZONTAL);
+        int[] chosen = { android.R.attr.state_checked };
+        int side = Math.round(16 * Paper.unit(this)), top = Math.round(26 * Paper.unit(this));
+        for (int i = 0; i < values.length; i++) {
+            RadioButton b = Paper.text(this, new RadioButton(this), names[i], 34, Color.WHITE);
+            String[] parts = names[i].split("\n");
+            if (parts.length > 1) b.setText(Paper.lines(b, parts[0], parts[1]));
+            b.setTextColor(new ColorStateList(new int[][] { chosen, { } }, new int[] { Color.WHITE, Paper.INK }));
+            StateListDrawable paper = new StateListDrawable();
+            paper.addState(chosen, new Paper(this, color));
+            paper.addState(new int[0], new Paper(this, Paper.CREAM));
+            b.setButtonDrawable(null);
+            b.setBackground(paper);
+            b.setDefaultFocusHighlightEnabled(false);
+            b.setGravity(Gravity.CENTER);
+            b.setPadding(side, top, side, top);
+            b.setId(values[i] + 1);      // 0 is not an id
+            group.addView(b, new RadioGroup.LayoutParams(0, -2, 1));
+        }
+        group.check(settings.get(key) + 1);
+        group.setOnCheckedChangeListener((g, id) -> change(key, id - 1));
+        list.addView(group, -1, -2);
+        return group;
+    }
+
     private void slider(LinearLayout list, String name, Key key, int step) {
-        TextView label = text(list, "", 16, Color.WHITE);
+        TextView label = text(list, "", 32);
         label.setPadding(0, gap, 0, 0);
         SeekBar bar = new SeekBar(this);
         bar.setMax((key.max - key.min) / step);
         bar.setKeyProgressIncrement(1);
         bar.setContentDescription(name);
+        int size = Math.round(88 * Paper.unit(this));
+        LayerDrawable thumb = new LayerDrawable(new Drawable[] { new Paper(this, Paper.PINK) });
+        thumb.setLayerSize(0, size, size);
+        bar.setThumb(thumb);
+        bar.setSplitTrack(false);
+        bar.setProgressDrawable(new Paper(this, Paper.CREAM));
+        bar.setMaxHeight(size * 2 / 3);
+        bar.setBackground(null);
+        bar.setDefaultFocusHighlightEnabled(false);
+        bar.setPadding(size / 2, 0, size / 2, 0);
         bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar b, int progress, boolean byPlayer) {
                 if (byPlayer) change(key, key.min + progress * step);
