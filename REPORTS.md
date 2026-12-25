@@ -767,7 +767,37 @@ Two reviewers read the code; their four findings are fixed: a tap between two pa
 
 Not checked: a real phone (the pad's size under real thumbs, several fingers at once outside the PC test, the back gesture at the screen edge), playing a level by touch, and power use with the pad shown. Size and opacity settings come with Gate 4.
 
-**Signed off by the project owner on 2026-12-25, not tested by these scripts:** their own playthrough of the introduction level on the Thor, and the Windows check of the fix for boots that quit while loading. Open in Gate 3 after this: a test on a phone.
+**Signed off by the project owner on 2026-12-25, not tested by these scripts:** their own playthrough of the introduction level on the Thor, and the Windows check of the fix for boots that quit while loading.
+
+### Gate 3: finished (2026-12-25)
+
+Decided by the project owner on 2026-12-25: a test on other devices is no longer part of this gate. It becomes the milestone "Public playtest", which starts when 0.1.0 is released. So **only the AYN Thor has been tested**, and everything below is about the Thor unless it says otherwise.
+
+| What the plan asked for in the Gate 3 report | Answer |
+|---|---|
+| APK size | 222,237,441 bytes (212 MB), arm64 only, debug-signed |
+| Furthest point | the introduction level from start to end, the Pod, and the first part of the first story level, First Steps |
+| Touch controls | they work, also inside a story level (below) |
+| Frame rate | introduction level 30 fps, First Steps 28-30 fps (below); the game's own limit is 29.97 |
+| Next blocker | none for Gate 4 |
+
+**The last check: First Steps with the current app** (`8b344a3`), stock clocks, scripted buttons, starting from a kept savegame:
+
+| | before (2026-12-23) | now |
+|---|---|---|
+| First Steps, standing at the start | 27.5 fps | 30.0 fps |
+| Walking to the King and his speech bubble, 10 s blocks | not measured | 29.9-30.0 fps, longest frame 57 ms |
+| The same with the touch pad on screen | not measured | 29.7-30.0 fps, longest frame 55 ms |
+| Next to the King, bubble closed, jumping, touch pad on screen | not measured | 28.1 and 29.1 fps, with four screenshots taken in that time; not measured without them |
+| Level start | not noted | one stop of about 0.46 s, in all three runs |
+
+The heat work of 2026-12-25 is the likely reason for the gain; the steps were not measured one by one here. No wait gave up, no missing SPU code and no crash in the three logs.
+
+**Sackboy by touch:** with the built-in controls left alone and the pad forced on (`LBP_TOUCH=2`), a drag on the drawn stick walked Sackboy from the start ring to the King. Circle closed the bubble, and cross made him jump, twice (pictures, and `port0 buttons 0x2000` and `0x4000` in the log). The save and `env.txt` on the Thor were put back, checksums equal.
+
+**Against the plan, step by step:** steps 1-7 are done, apart from the parts that need the Xiaomi. Step 8: profiled with `simpleperf`, and the ARMv8.2 build is in. RACiT's `android_spu_fast.py` was not ported; our own changes to the SPU lifter and the scheduler (above) brought the game to its frame limit without it. The comparison with a phone moves to the public playtest.
+
+Not checked, and not claimed: any device other than the Thor, First Steps beyond the King, later levels, a real thumb on the touch pad, battery life without the cable. Known and left open: about 2 s at the very first level start ever, smoke calculated from empty pictures (not visible in the introduction level), and the high clocks while AYN's panel is open on the second screen.
 
 ## Gate 4 - launcher, settings, saves
 
