@@ -926,3 +926,37 @@ One run each, double after normal, so part of its heat may be left over from the
 A reviewer read the glass fix and found that a change of only the stencil was missed; that is fixed and tested. The speed runs used the final engine code; after them only the text of the setting changed.
 
 Not checked: later levels, the Popit and stickers at double resolution, and other devices.
+
+### Saves in a stable place (2026-12-25) - built, tested on the Thor
+
+The game keeps its save in the app's own folder. Android keeps that through an update of the app, but deletes it when the app is removed. That will happen to early players: a release signed with another key cannot be installed over a test version.
+
+- **A copy each time you leave the game:** a zip in `Documents/LittleBigPlanet`, which Android leaves alone. The eight newest are kept, as RACiT's launcher does. If the game ended too fast, the launcher makes the copy the next time it opens. It needs no permission.
+- **"Put a copy back" in Settings** opens the file picker in that folder. The copy is unpacked and checked whole before anything is replaced, the save it replaces gets a copy first, and it refuses while the game is still open. After a cut-off restore the old save comes back.
+- **The save fits every installation:** it depends on nothing that differs between devices (the console id is always zero).
+
+| Check | Result |
+|---|---|
+| `scripts/test_touch.sh`, new `SavesTest` on the PC: round trip, a copy cut off at more than 100 places, a wrong bit, other zips, paths that climb out, a kill between the two renames, a save during the copy, a wrong clock | 184 checks pass; 11 deliberate faults in the code are all caught |
+| Remove the app and install it again, with a small separate app on the Thor | the copies stay; the save put back is the same byte for byte |
+| Ten saves in that app, one dated 2031 | the last eight made are kept, the real app's copy is left alone |
+| The real game: play First Steps, Home | five seconds later the newest save is in `Documents`, byte for byte |
+| "Put a copy back" while the game is open | "Close the game first." |
+| "Put a copy back" in the real app, then Play | the game reads that save and opens the Pod |
+| The owner's save and `env.txt` afterwards | checksums unchanged |
+
+Two reviewers found nine problems, all fixed before these last runs of the real game. A third look found one more: after a change of time zone the same save got a second copy. That one-line fix is built and passes the PC tests, which do not cover that line; it has not run on the Thor yet. The ones that mattered most: with a wrong clock the newest copy could have been the one thrown away, and Play during a restore could have mixed two saves.
+
+Limits: swiping the game away within about two seconds of leaving it means no copy until the launcher is opened again. Eight copies are eight changed saves, not eight days. After a new installation Android hides the older copies from the app itself, so they are never deleted automatically and only the file picker shows them. The offline trophy list (`gamedata/trophies`) is not in the copy. Not checked: another device, Android versions other than 13, and a real power cut.
+
+### Gate 4: finished (2026-12-25)
+
+| Asked for | Result |
+|---|---|
+| A settings file | `settings.txt`, with a settings screen; `env.txt` still wins for development |
+| Touch settings in the same file | on, automatic, off; size; visibility; toward the middle |
+| Resolution scale | normal, or double (1280 x 1440); normal is the right choice on the Thor |
+| A launcher that imports a dump | the player's own disc copy is enough; no PC, no PC-made files |
+| Saves in a stable place | copies in `Documents/LittleBigPlanet`, and a button to put one back |
+
+The Thor's second screen was left alone, as asked. Everything was tested on the Thor only; other devices are the public playtest after 0.1.0.

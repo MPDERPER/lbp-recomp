@@ -35,7 +35,8 @@ public class LauncherActivity extends Activity {
     private static final String HELP = "This app holds no game files. You need your own disc of LittleBigPlanet Game of the Year Edition ("
             + GameImport.TITLE + "), copied and decrypted: one disc image (.iso), or the folder PS3_GAME.\n\n"
             + "Put it in a new folder on this device, a memory card or a USB stick, then choose that folder. It is only read, and you can delete it afterwards.\n\n"
-            + "The app downloads the rest by itself, once: the official update " + GameImport.VERSION + " from Sony (0.4 GB), and the keys to unpack it from RPCS3's public source code.";
+            + "The app downloads the rest by itself, once: the official update " + GameImport.VERSION + " from Sony (0.4 GB), and the keys to unpack it from RPCS3's public source code.\n\n"
+            + "Played here before? Settings can put a copy of your save back.";
 
     private File base;
     private List<GameImport.Item> items, downloads;
@@ -125,6 +126,7 @@ public class LauncherActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         if (running == null) show();
+        SaveCopies.makeSoon(this);      // for when the game ended too fast to do it
     }
 
     @Override protected void onDestroy() {
