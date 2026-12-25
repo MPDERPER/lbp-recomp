@@ -38,7 +38,7 @@ https://github.com/HighDrexler/RACiT. Covers:
 - `windows/toolchain/` (zig toolchain files, copied unchanged; `LICENSE.RACiT` beside them);
 - `scripts/lift_policy_modules.py` (adapted) and `scripts/lift_overlays.py` (portions);
 - `android/app/src/main/java/com/lbp/recomp/TouchLayout.java` and `TouchPad.java`: the on-screen pad's layout, sizes, colours and stick feel, rewritten in Java from `libs/input/touch_controls.c` in its Android patch;
-- modelled on RACiT, without copying beyond a few lines: `scripts/build-android.ps1`, the Android entry in `game/main.cpp`, and the swapchain change in the patch.
+- modelled on RACiT, without copying beyond a few lines: `scripts/build-android.ps1`, the Android entry in `game/main.cpp`, the import of the player's own copy (`GameImport.java`, `LauncherActivity.java`), and the swapchain change in the patch.
 
 ```
 MIT License

@@ -768,3 +768,27 @@ Two reviewers read the code; their four findings are fixed: a tap between two pa
 Not checked: a real phone (the pad's size under real thumbs, several fingers at once outside the PC test, the back gesture at the screen edge), playing a level by touch, and power use with the pad shown. Size and opacity settings come with Gate 4.
 
 **Signed off by the project owner on 2026-12-25, not tested by these scripts:** their own playthrough of the introduction level on the Thor, and the Windows check of the fix for boots that quit while loading. Open in Gate 3 after this: a test on a phone.
+
+## Gate 4 - launcher, settings, saves
+
+### Launcher, part 1: the player's own copy (2026-12-25) - built, tested on the Thor
+
+The app now opens in a launcher. Without a game it explains what to bring and has one button, "Choose folder". It finds the disc copy (`PS3_GAME`), the installed 1.30 update and the decrypted `EBOOT.elf` anywhere in that folder, copies them and shows "Play". The app holds no game data and no keys: `game_files.txt` is a list of 256 names, sizes and SHA-256 sums, made by `scripts/list_game_files.py`.
+
+- **Every file is checked** against that list while it is copied, and only gets its real name once it was right. So a damaged dump is reported by file name, and a stopped import goes on where it was. `PARAM.SFO` is checked by title and version instead, because dump tools rewrite it.
+- **Saves are never touched:** the list only names files in `disc/PS3_GAME` and `hdd0/game/BCUS98208`; saves are in `BCUS98148_USER1`.
+- **No PS3 firmware needed.** The game never opened `/dev_flash`, and the app decrypts `data.sdat` itself. The EBOOT does have to be decrypted by the player, with RPCS3.
+- **Older processors** (no fp16, dotprod or rcpc) get a message instead of a crash.
+
+| Check | Result |
+|---|---|
+| `scripts/test_import.sh`, on the PC | 25 checks pass; finds all 256 files in the real `input/` |
+| Full import on the Thor, in a separate test app with its own folder | 256 files, 7.6 GB, about 20 s of copying in two parts |
+| Stop halfway, choose the folder again | 143 finished files kept, no half file, went on to the end |
+| New game from only what was imported, no `dev_flash`, no `env.txt` | film, introduction level; in a second run the Pod |
+| Running game: Back, Home, app icon, Home, icon, Play | same process, still in the level |
+| The real app over the old one | "Your game is ready", Play starts it, save and `env.txt` checksums unchanged |
+
+Two reviewers read the code; their eight findings are fixed. The ones that mattered: on Android 16 a back gesture would have closed the game, a game left through Home could be closed by opening the launcher, and an `EBOOT.elf` left where RPCS3 writes it (in the update's `USRDIR`) was not found.
+
+Not checked: a phone, a memory card or USB stick, Android 16, and the message for older processors on a real one. Not built: disc images (`.iso`), copying while the app is in the background.
