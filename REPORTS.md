@@ -889,10 +889,10 @@ Not built: hiding single button groups and raising the lower buttons, which RACi
 
 ### Double resolution (2026-12-25) - built, tested on the PC and the Thor
 
-Settings has a "Picture" part with one choice: normal (1280 x 720, as on the PS3) or double (2560 x 1440). It is off by default and is used the next time the game starts.
+Settings has a "Picture" part with one choice: normal (1280 x 720, as on the PS3) or double (2560 x 1440). It is off by default and is used the next time the game starts; the screen says to close a game that is still open first, because Play goes back to it.
 
 - **How:** the engine keeps thinking in the game's sizes. Only the Vulkan layer makes every picture it draws into twice as large each way, and scales drawing areas, clears and copies to match. After RACiT's `RACACIT_RES_SCALE` (MIT); here `PS3RECOMP_VK_RES_SCALE`, which the app sets from `LBP_RESOLUTION` in `settings.txt`.
-- **Why no 75 % or 150 %:** LBP keeps two samples per pixel side by side in one wide picture, draws glass into one of them, and reads "the other one" a fixed step aside. At 50, 75 and 150 % that step hits the wrong sample: stripes on the pod's windows (seen on the PC). Whole factors work.
+- **Why no 75 % or 150 %:** LBP keeps two samples per pixel side by side in one wide picture, draws glass into one of them, and reads "the other one" a fixed step aside. At 50, 75 and 150 % that step hits the wrong sample: stripes on the pod's windows (seen on the PC). Whole factors work, so the engine takes nothing else (1 to 4).
 
 | First Steps on the Thor, on battery, stock clocks | Normal | Double |
 |---|---|---|
@@ -907,12 +907,14 @@ One run each, double after normal, so part of its heat may be left over from the
 | Check | Result |
 |---|---|
 | ps3recomp's shader test, with new cases | 131 of 131 |
-| Its drawing test, now also at 0.5, 1.5 and 2 times the size: pixels written, cleared, copied and read back | pass |
+| Its drawing test, now also at 2 and 3 times the size: pixels written, cleared, copied and read back, and a rectangle that must land in the right place | pass; it fails when the scaling of the viewport or the scissor is taken out |
 | Its engine test, both modes | pass |
 | Pod, story map, First Steps at double, PC and Thor | same picture, sharper |
 | `settings.txt` test | 12 of 12 |
 | Save and `env.txt` on the Thor | checksums unchanged |
 
 A reviewer read the engine and app code and found no defects.
+
+The whole-factors-only version came after the Thor runs above. It passes the same tests, a second review found no defects and the app builds, but it has not run on the Thor yet.
 
 Not checked: later levels, the Popit and stickers at double resolution, and other devices.
