@@ -1021,3 +1021,31 @@ Not checked at the new sizes: levels, shadows, stickers, power and heat. Setting
 | The owner's save and `env.txt` afterwards | checksums unchanged |
 
 Not checked with this exact build: a first start with a new import (that code did not change since its own test), levels, and every other device.
+
+### Version 0.2.0 (2026-12-27) - fixes for the first two reports, tested on the Thor
+
+**Issue 18, Pixel 11 Pro (PowerVR): everything lit is black, material pictures are empty**
+
+- **Cause:** almost all of the game's textures are DXT (BC1 to BC3). Adreno chips read that format, many PowerVR and Mali chips do not, and then the engine dropped the texture. Only what uses other formats was left: text, eyes, glowing edges.
+- **Proof:** with `PS3RECOMP_VK_NO_BC=1`, a new test switch that hides the format, the story map looks like the player's pictures.
+- **Fix:** on such a chip the textures are unpacked to plain pixels when they are uploaded. A chip that has only BC1 to BC3, without the rest of the family, is now recognised too. Devices that can read them do what they did before.
+- **Price:** four to eight times the memory per texture.
+
+| Check on the Thor, in the same scenes | Read by the chip | Unpacked by us |
+|---|---|---|
+| Pod, story map, start of First Steps | right | the same picture |
+| Speed in First Steps, standing | 30 fps | 30 fps |
+| Graphics memory in First Steps | 514 MB | 691 MB |
+| Longest frame while loading | 0.4 s | 0.7 s |
+
+The drawing test now compares both ways for random BC1, BC2 and BC3 blocks, also at 5x3 pixels: at most 1 step of 255 apart.
+
+**Slow motion on the same phone: not fixed.** The game counts in frames, so below 30 fps it plays in slow motion. A lower resolution changed nothing there, so the processor is the likely limit, not the graphics chip. Not proven: there is no log from that phone.
+
+**Issue 19, Adreno 619 (Snapdragon 750G): slow, wrong pictures.** That processor is weaker than the one the README asks for. The report has no picture and no log, so the cause of the wrong pictures is unknown. For this and later reports:
+
+- **About > Save log** puts the last game's log in `Documents/LittleBigPlanet`.
+- The log now names the driver version and the features the engine asks for, and has the frame rate once a second.
+- The bug form asks for the log and a picture.
+
+Not checked: a real PowerVR or Mali device, the material pictures in the Popit (they use the same code), and later levels.

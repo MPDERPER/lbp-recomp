@@ -274,7 +274,16 @@ public class LauncherActivity extends Activity {
         } catch (IOException e) {
             throw new IllegalStateException(e);     // part of the app itself
         }
-        sheet("About", words.toString());
+        Button log = Paper.button(this, "Save log", Paper.ORANGE, 34);
+        log.setOnClickListener(v -> {
+            try {
+                SaveCopies.log(this);
+                say("The log of your last game is in " + SaveCopies.PLACE + ". Attach it to your report.");
+            } catch (IOException | RuntimeException e) {
+                say("No log saved: " + e.getMessage());
+            }
+        });
+        sheet("About", words.toString(), log);
     }
 
     /** A sheet of paper over the screen, with these buttons and Close. */

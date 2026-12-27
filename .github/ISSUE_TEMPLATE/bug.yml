@@ -9,10 +9,12 @@ body:
     attributes: { label: Device and Android version, placeholder: AYN Thor, Android 13 }
     validations: { required: true }
   - type: input
-    attributes: { label: Version of the app, description: It is at the top of About., placeholder: 0.1.0 }
+    attributes: { label: Version of the app, description: It is at the top of About., placeholder: 0.2.0 }
     validations: { required: true }
   - type: dropdown
     attributes: { label: Resolution in Settings, options: [0.5x, 0.75x, 1x (normal), 1.25x, 1.5x, 2x] }
+  - type: textarea
+    attributes: { label: Log and pictures, description: "After it went wrong, and before you start the game again: open the launcher, tap About, then Save log (from version 0.2.0). Drop the file from Documents/LittleBigPlanet here, with a screenshot if the picture is wrong." }
   - type: textarea
     attributes: { label: What happened, description: "Where in the game, what you did, what you saw. Does it happen every time? If the import stopped, copy its message." }
     validations: { required: true }

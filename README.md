@@ -8,7 +8,7 @@
 
 ## This is an early test version
 
-0.1.0 was tested on **one device, the AYN Thor** (Android 13). Yours may behave differently; please [tell us](https://github.com/MPDERPER/lbp-recomp/issues/new/choose).
+The app is tested on **one device, the AYN Thor** (Android 13). Yours may behave differently; please [tell us](https://github.com/MPDERPER/lbp-recomp/issues/new/choose).
 
 | Part of the game | State |
 |---|---|
@@ -28,7 +28,7 @@
 
 ## Install and play
 
-1. Download `LBP-Recomp-0.1.0.apk` from the [release page](https://github.com/MPDERPER/lbp-recomp/releases/latest) and open it on your device. Android asks you to allow installing apps from your browser or file manager. Play Protect may warn that it does not know the app.
+1. Download the `.apk` file from the [release page](https://github.com/MPDERPER/lbp-recomp/releases/latest) and open it on your device. Android asks you to allow installing apps from your browser or file manager. Play Protect may warn that it does not know the app.
 2. Put your disc copy in a new folder on the device, a memory card or a USB stick.
 3. Open **LBP Recomp**, tap **Choose folder** and pick that folder.
 4. Wait for the copy. The app checks every file, gets update 1.30 from Sony and unpacks it. If it stops, choose the folder again: it goes on where it was.
@@ -46,9 +46,9 @@
 
 ## When something goes wrong
 
-- **Slow, or too warm:** choose 0.75x or 0.5x.
+- **Slow, or too warm:** choose 0.75x or 0.5x. If that changes nothing, the processor is the limit, not the graphics chip: the game then runs in slow motion, because it counts in frames.
 - **"Needs BCUS98208", "still encrypted" or "not the same as the original":** the app names the file. It needs an unchanged, decrypted copy of that exact disc.
-- **Anything else:** [open an issue](https://github.com/MPDERPER/lbp-recomp/issues/new/choose) with your device, its Android version and what you saw. Reports from other devices help most now, also when everything works.
+- **Anything else:** [open an issue](https://github.com/MPDERPER/lbp-recomp/issues/new/choose) with your device, its Android version, what you saw, and the log: before you start the game again, open the launcher, tap **About**, then **Save log** (from version 0.2.0). The file is in `Documents/LittleBigPlanet`. Reports from other devices help most now, also when everything works.
 
 ## Progress
 

@@ -77,6 +77,25 @@ final class SaveCopies {
         }
     }
 
+    /** The game's last log beside the copies, where a player can reach it to attach it to a report. */
+    static void log(Context app) throws IOException {
+        File log = new File(app.getExternalFilesDir(null), "log.txt");
+        if (!log.exists()) throw new IOException("There is no log yet. Start the game first.");
+        ContentValues v = new ContentValues();
+        v.put(MediaColumns.DISPLAY_NAME, "LBP Recomp log.txt");     // Android numbers a second one
+        v.put(MediaColumns.MIME_TYPE, "text/plain");
+        v.put(MediaColumns.RELATIVE_PATH, PLACE);
+        Uri copy = app.getContentResolver().insert(FILES, v);
+        if (copy == null) throw new IOException("Android gave no file in " + PLACE);
+        try (OutputStream out = app.getContentResolver().openOutputStream(copy)) {
+            if (out == null) throw new IOException("Android gave no file in " + PLACE);
+            java.nio.file.Files.copy(log.toPath(), out);
+        } catch (IOException | RuntimeException e) {
+            app.getContentResolver().delete(copy, null, null);
+            throw e;
+        }
+    }
+
     private static synchronized void prune(ContentResolver files) {
         try (Cursor c = mine(files)) {
             for (int i = 0; c.moveToNext(); i++)

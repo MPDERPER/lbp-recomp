@@ -704,6 +704,8 @@ int main(int, char**)
     setenv("PS3RECOMP_USLEEP_SPIN_MIN_US", "20", 0);
     /* Our log is a pipe, which the runtime reads as "someone captures this": 550 lines a second. */
     setenv("PS3_VERBOSE", "0", 0);
+    /* One line a second with the frame rate: what a player's log has to tell. */
+    setenv("PS3RECOMP_VK_FPS", "1", 0);
     snprintf(path, sizeof path, "%s/env.txt", base);
     if (FILE* f = fopen(path, "r")) {   /* test switches (PAD_AUTOPRESS=1, ...) without a rebuild */
         char line[1024];
