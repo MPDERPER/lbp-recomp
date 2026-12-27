@@ -1092,6 +1092,29 @@ Not checked: a real PowerVR or Mali device, the material pictures in the Popit (
 
 **Also fixed:** formats that a chip cannot filter are read without filtering instead of not at all (a run with that forced: right picture, a bit coarser); a pipeline that a driver refuses is named in the log and not tried again every frame; saved pipelines are used only with the driver that made them.
 
-A review of the whole change by two separate readers found ten problems, all fixed. The worst: with touch controls set to Off, adding a driver switched it off again at once.
+**The PowerVR phone of issue 18 (Pixel 11 Pro).** Its 0.2.0 log and pictures: textures right, bubbles with a blocky pattern, 12 to 22 fps at 0.5x. From four separate reads of the log and the code:
 
-Not checked: any device other than the Thor, so also the Adreno 619 of issue 19 and the PowerVR phone of issue 18; Mali drivers; smoke switched off in a scene that has smoke; the Windows build of this version; levels after the start of First Steps.
+| Found | Fixed |
+|---|---|
+| Glass drops every second pixel column first and reads its textures after that. Vulkan does not say which texture size is then used, so a chip may take any. The likely cause of the bubbles; Adreno hides it | all dropping happens at the very end. In the 473 pixel shaders of a run no texture read is left after a drop; 83 were changed |
+| Below 1x the place of a pixel was not converted for ordinary targets (308 shaders in that run), on every device | converted, with a test |
+| The black bars beside the picture could be painted over it on screens that are not 16:9 | the picture waits for them |
+| Every pass waited for all earlier work before it could start its vertices, which costs tile-based chips time | it waits only for what it reads |
+| A window with more than 8 images stayed black | 16 |
+| The deadline hint could miss the game's main thread, and left out the SPURS coordinators | both are in it, by number |
+
+**Less work for the processor.** First Steps, 30 fps, 10 seconds, two runs each. "Slow cores" is the test on three small and two middle cores:
+
+| Build | processor cycles | slow cores |
+|---|---|---|
+| before | 61.2 and 61.3 billion | 25.2 and 25.8 fps |
+| + the drawing thread wakes when the SPUs write the label it waits for, fewer thread-local lookups | 59.4 and 59.1 | 26.6 (one run) |
+| + a jump that only switches SPU interrupts goes straight on, not through the dispatcher (2,163 places) | 56.4 and 56.4 | 27.8 (one run) |
+
+On the slow cores the game's main thread waits 20 of 37 ms for the SPU programs, so that work is what counts there. The count of live reservation holders (`PS3RECOMP_SPU_LIVE_HOLDERS=1`) gave nothing and stays off.
+
+Checked: shader test (137 checks), drawing test, SPU tests for calls, interrupts, DMA and the converter's exact results on the Thor, 96 seconds of walking and jumping in First Steps at 0.5x with the device's own driver at 30 fps. `test_spu_coherency` stops with a bus error on the Thor, before and after these changes: its made-up memory is not aligned to 8 bytes.
+
+A review of the first part of this version by two separate readers found ten problems, all fixed. The worst: with touch controls set to Off, adding a driver switched it off again at once.
+
+Not checked: any device other than the Thor, so also the Adreno 619 of issue 19 and whether the bubbles and the speed are better on the PowerVR phone of issue 18; a prize bubble on the Thor with this build; the deadline hint on a device whose clocks move; Mali drivers; smoke switched off in a scene that has smoke; the Windows build of this version; levels after the start of First Steps.

@@ -206,6 +206,7 @@ extern "C" unsigned ppu_boot_frames_presented(void)
 /* Tells Android 13 and newer that a frame is due every 33 ms. A frame passes through many threads that are each
  * busy for a short time, so a clock governor sees light work and may keep the cores slow while the frame is late.
  * The target is a little longer than a frame at full speed: then nothing extra is asked for. LBP_PERF_HINT=0: off. */
+static int s_game_tid;      /* lbp_game_thread */
 static void frame_deadline(void)
 {
     static void* session;
@@ -220,14 +221,14 @@ static void frame_deadline(void)
     if (++frames != 900) return;                                 /* by now the game has made its threads */
     const char* e = getenv("LBP_PERF_HINT");
     if (e && *e == '0') return;
-    std::vector<int32_t> tids;
+    std::vector<int32_t> tids = { (int32_t)gettid(), s_game_tid };      /* the drawing thread, which calls this, and the game's */
     if (DIR* d = opendir("/proc/self/task")) {
         while (dirent* t = readdir(d)) {
             char path[64], name[32] = "";
             snprintf(path, sizeof path, "/proc/self/task/%d/comm", atoi(t->d_name));
             FILE* f = atoi(t->d_name) ? fopen(path, "r") : NULL;
             if (!f) continue;
-            if (fgets(name, sizeof name, f) && (!strcmp(name, "rsx\n") || !strcmp(name, "ppu main\n") || !strcmp(name, "spurs pm\n")))
+            if (fgets(name, sizeof name, f) && (!strcmp(name, "spurs pm\n") || !strcmp(name, "spurs kernel\n")))
                 tids.push_back(atoi(t->d_name));
             fclose(f);
         }
@@ -237,7 +238,7 @@ static void frame_deadline(void)
     auto manager = (void* (*)())dlsym(lib, "APerformanceHint_getManager");
     auto create = (void* (*)(void*, const int32_t*, size_t, int64_t))dlsym(lib, "APerformanceHint_createSession");
     report = (int (*)(void*, int64_t))dlsym(lib, "APerformanceHint_reportActualWorkDuration");
-    void* m = manager && create && report && !tids.empty() ? manager() : NULL;
+    void* m = manager && create && report ? manager() : NULL;
     session = m ? create(m, tids.data(), tids.size(), 34000000) : NULL;
     printf("[phone] frame deadline: %s, %d threads\n", session ? "Android knows it" : "not supported here", (int)tids.size());
 }
@@ -780,7 +781,7 @@ static void* phone_log(void*)
             s += " " + std::to_string(read_number(path) / 1000);
         }
         s += ", busiest threads:";
-        for (size_t i = 0; i < busy.size() && i < 8; i++) s += " " + busy[i].second + " " + std::to_string(busy[i].first * 100 / all) + "%";
+        for (size_t i = 0; i < busy.size() && i < 12; i++) s += " " + busy[i].second + " " + std::to_string(busy[i].first * 100 / all) + "%";
         printf("%s\n", s.c_str());
     }
 }
@@ -793,6 +794,7 @@ extern "C" JNIEXPORT void JNICALL Java_com_lbp_recomp_TouchPad_nativeSetTouch(JN
 
 static void* lbp_game_thread(void* argv)
 {
+    s_game_tid = gettid();
     int rc = lbp_main(2, (char**)argv);
     printf("[android] game returned %d\n", rc);
     return NULL;
