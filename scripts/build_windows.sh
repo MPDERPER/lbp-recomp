@@ -41,6 +41,9 @@ pin tools/glslang-src/External/spirv-tools                         "$st_repo" "$
 pin tools/glslang-src/External/spirv-tools/external/spirv-headers  "$sh_repo" "$sh_sha"
 
 pin tools/SDL2-src libsdl-org/SDL 5d249570393f7a37e037abf22cd6012a4cc56a71   # release-2.32.10, as RACiT
+pin tools/adrenotools-src bylaws/libadrenotools 8fae8ce254dfc1344527e05301e43f37dea2df80   # Android only; its submodule:
+rmdir tools/adrenotools-src/lib/linkernsbypass 2>/dev/null || true      # the empty folder Git leaves for it
+pin tools/adrenotools-src/lib/linkernsbypass bylaws/liblinkernsbypass aa3975893d83ef1bc84c321ec60c65fbf1287887
 
 echo "== 2 SDL2 (static, for game controllers) and glslang"
 if [ ! -f tools/sdl2-win/lib/libSDL2.a ]; then

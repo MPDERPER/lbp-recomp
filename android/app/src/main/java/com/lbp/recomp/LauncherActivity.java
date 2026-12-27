@@ -3,6 +3,7 @@ package com.lbp.recomp;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.graphics.BitmapFactory;
@@ -130,7 +131,7 @@ public class LauncherActivity extends Activity {
             if (restoring) say(RESTORING);
             else startActivity(new Intent(this, LbpActivity.class));
         });
-        strip(column, "Settings", "Picture, touch controls", Paper.BLUE, 1.3f, this::settings);
+        strip(column, "Settings", "Picture, driver, touch", Paper.BLUE, 1.3f, this::settings);
         strip(column, "Saves", "Copies of your save", Paper.ORANGE, -1, this::savesSheet);
         strip(column, "Your game", "Complete, version 1.30", Paper.GREEN, 1.5f, () -> sheet("Your game", "LittleBigPlanet Game of the Year Edition (" + GameImport.TITLE
                 + "), version 1.30.\n\nAll " + items.size() + " files are here. They are in this app's own folder, so removing the app removes them too. The copies of your save stay."));
@@ -262,9 +263,59 @@ public class LauncherActivity extends Activity {
         }
     }
 
+    /** The way back from a driver of the player's own that does not work: the game itself cannot tell them. */
+    private void driverCrashed() {
+        Driver own = new Driver(getFilesDir());
+        if (!own.crashed()) return;
+        own.inUse(false);
+        Settings settings = new Settings(getExternalFilesDir(null));
+        if (settings.get(Settings.Key.LBP_DRIVER) == 0) return;
+        sheet("The game stopped by itself", "It was using your own graphics driver, " + own.name() + ". If this keeps happening, go back to the driver of this device.\n\n"
+                + "Close keeps your driver. You can change it in Settings.", setting("Use this device's own", settings, Settings.Key.LBP_DRIVER, 0));
+    }
+
+    /** Asked once after each game that the graphics chip slowed down. */
+    private void tooSlow() {
+        File log = new File(getExternalFilesDir(null), "log.txt");
+        Settings settings = new Settings(getExternalFilesDir(null));
+        SharedPreferences asked = getPreferences(MODE_PRIVATE);
+        if (log.lastModified() == asked.getLong("log", 0)) return;
+        asked.edit().putLong("log", log.lastModified()).apply();
+        int lower;
+        try (BufferedReader r = Files.newBufferedReader(log.toPath(), StandardCharsets.ISO_8859_1)) {
+            lower = Settings.lowerResolution(r, settings.get(Settings.Key.LBP_RESOLUTION));
+        } catch (IOException e) {
+            return;     // no game yet
+        }
+        if (lower == 0) return;
+        if (lower == Settings.DRIVER_REFUSED) {
+            if (settings.get(Settings.Key.LBP_DRIVER) != 0)
+                sheet("Your graphics driver was not used", "It does not work on this device, so the game used the device's own. Another driver file may work.\n\n"
+                        + "Close keeps your driver. You can change it in Settings.", setting("Use this device's own", settings, Settings.Key.LBP_DRIVER, 0));
+            return;
+        }
+        String name = lower == 50 ? "0.5x" : "1x";
+        sheet("Was the game slow?", "This device's graphics chip could not keep up, and LittleBigPlanet then runs in slow motion. A lower resolution gives it less to draw.\n\n"
+                + "Close changes nothing. You can change it in Settings.", setting("Use " + name, settings, Settings.Key.LBP_RESOLUTION, lower));
+    }
+
+    private Button setting(String words, Settings settings, Settings.Key key, int value) {
+        Button b = Paper.button(this, words, Paper.PINK, 34);
+        b.setOnClickListener(v -> {
+            settings.set(key, value);
+            try {
+                settings.save();
+                close();
+            } catch (IOException e) {
+                say("The settings could not be saved: " + e.getMessage());
+            }
+        });
+        return b;
+    }
+
     private void about() {
         StringBuilder words = new StringBuilder("LBP Recomp " + version() + "\n\nAn unofficial fan project, not made or supported by Sony or Media Molecule. LittleBigPlanet is theirs; "
-                + "the picture and the logo in this menu come from your own copy.\n\nMade with ps3recomp, RACiT, SDL2, glslang, SPIRV-Tools and LLVM. Thank you!");
+                + "the picture and the logo in this menu come from your own copy.\n\nMade with ps3recomp, RACiT, SDL2, glslang, SPIRV-Tools, libadrenotools and LLVM. Thank you!");
         try {
             for (String name : getAssets().list("licences")) {
                 try (BufferedReader r = new BufferedReader(new InputStreamReader(getAssets().open("licences/" + name), StandardCharsets.UTF_8))) {
@@ -351,6 +402,10 @@ public class LauncherActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         if (running == null) show();
+        if (home && !SaveCopies.gameRuns(this)) {
+            driverCrashed();
+            if (sheet == null) tooSlow();
+        }
         SaveCopies.makeSoon(this);      // for when the game ended too fast to do it
     }
 

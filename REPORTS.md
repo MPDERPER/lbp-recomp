@@ -1049,3 +1049,49 @@ The drawing test now compares both ways for random BC1, BC2 and BC3 blocks, also
 - The bug form asks for the log and a picture.
 
 Not checked: a real PowerVR or Mali device, the material pictures in the Popit (they use the same code), and later levels.
+
+### Version 0.3.0 (2026-12-27) - your own graphics driver, and a speed review for weaker devices
+
+**Own driver.** Settings > Graphics driver > Choose a driver file takes a zip with a Turnip driver, the kind emulators use. It is unpacked into the app's own storage and loaded with [libadrenotools](https://github.com/bylaws/libadrenotools). If the game stops while it uses such a driver, or the driver does not work on the device, the launcher says so and offers the device's own. For PowerVR no such drivers exist; there the page says so. Mali is an experiment: not tested.
+
+| Check on the Thor | Result |
+|---|---|
+| "Turnip Gen8 patched V41", chosen by the owner | the log says `using device 0: Turnip Adreno (TM) 740`; same picture in the story map and First Steps |
+| Leave the game and come back | works, with both drivers |
+| A file that is no driver | refused with a reason; the driver from before stays |
+| Force the game to stop with an own driver | the launcher offers the device's own driver |
+| `DriverTest` | paths that lead outside the folder, a too big zip, a wrong chip, a missing library: all refused |
+
+**Less work for the graphics chip.** First Steps, standing at the start, 1x, the device's own driver, clock at 401 of 680 MHz. The new log line `gpu_busy` gives the load:
+
+| Build | busy | with Turnip |
+|---|---|---|
+| 0.2.0's way of drawing | 48 % | 39 % |
+| + draws that follow each other on the same picture share one render pass | 29 % | 24 % |
+| + depth is read as colour in one draw, not through three buffers (the release build) | 22 % | 16 % |
+| the same at 0.5x | 15 % | not measured |
+
+30 fps in every row, and the same picture. The drawing test compares both ways of drawing pixel by pixel, and now checks 768 depth values against exact arithmetic.
+
+**Less work for the drawing thread.** Finding duplicate vertices takes half the time it did (14 % of the thread before, 7 % now): vertex numbers that lie close together are their own place in the table, so no hash and fewer waits for memory. The search for a texture view (4 % of the thread) now remembers where it was. New tests: 20,000 random cases against a plain search.
+
+**The log tells which chip was the limit.** Once a second the frame rate has `gpu_busy`; every 10 seconds a `[phone]` line has the clocks, the heat status and the busiest threads, which now have names. The log also has a third of the lines it had. After a game in which the graphics chip was the limit for 20 seconds or more, the launcher offers a lower resolution.
+
+**For weaker processors.** The debug build tied to three small and two middle cores of the Thor, as a rough stand-in for a cheaper phone, runs First Steps at 22 to 26 fps with the graphics chip at 16 to 19 %. So there the processor is the limit, and a lower resolution does not help. For such devices:
+
+- **Settings > Smoke > Off**: the game never calculates its smoke. In the introduction level that was about 0.7 of a core in the moments with smoke, by the earlier measurements. Not measured again.
+- The app tells Android 13 and newer that a frame is due every 33 ms, so that the clocks can follow. The Thor accepts it and runs as before; the gain on other phones is unknown.
+
+**Tried and not kept**
+
+| Idea | Measured |
+|---|---|
+| Brightness curve of the textures by the chip instead of the shader | 1 point of `gpu_busy` at most |
+| Put the busiest 9,000 functions next to each other in the program | 3 % more processor cycles, 2.5 times the misses on code pages (two runs each) |
+| Fetch vertices into the cache ahead of time | no gain |
+
+**Also fixed:** formats that a chip cannot filter are read without filtering instead of not at all (a run with that forced: right picture, a bit coarser); a pipeline that a driver refuses is named in the log and not tried again every frame; saved pipelines are used only with the driver that made them.
+
+A review of the whole change by two separate readers found ten problems, all fixed. The worst: with touch controls set to Off, adding a driver switched it off again at once.
+
+Not checked: any device other than the Thor, so also the Adreno 619 of issue 19 and the PowerVR phone of issue 18; Mali drivers; smoke switched off in a scene that has smoke; the Windows build of this version; levels after the start of First Steps.

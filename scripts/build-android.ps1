@@ -25,7 +25,7 @@ function Invoke-Logged($log, [string[]]$cmd) {
     if ($LASTEXITCODE -ne 0) { Get-Content $log -Tail 30; Stop-Build "failed, see $log" }
 }
 
-foreach ($p in $Tc, $Cmake, 'C:\lbp\tools\SDL2-src\CMakeLists.txt', 'C:\lbp\tools\glslang-src\CMakeLists.txt') {
+foreach ($p in $Tc, $Cmake, 'C:\lbp\tools\SDL2-src\CMakeLists.txt', 'C:\lbp\tools\glslang-src\CMakeLists.txt', 'C:\lbp\tools\adrenotools-src\lib\linkernsbypass\CMakeLists.txt') {
     if (-not (Test-Path $p)) { Stop-Build "missing $p (scripts\setup_toolchains.sh, scripts\build_windows.sh)" }
 }
 
@@ -42,6 +42,13 @@ if (-not (Test-Path 'tools\glslang-android\lib\cmake\glslang\glslang-config.cmak
           '-DSPIRV_SKIP_TESTS=ON', '-DSPIRV_SKIP_EXECUTABLES=ON'))
     Invoke-Logged 'run\glslang-android-build.log' @($Cmake, '--build', 'tools\glslang-android-build', '-j', "$Jobs", '--target', 'install')
 }
+
+# The loader for a graphics driver of the player's own. Shared, as the game opens it only when there is one.
+if (-not (Test-Path 'tools\adrenotools-android\libadrenotools.so')) {
+    Invoke-Logged 'run\adrenotools-config.log' (@($Cmake, '-S', 'tools\adrenotools-src', '-B', 'tools\adrenotools-android') + $Common +
+        @('-DBUILD_SHARED_LIBS=ON', '-DCMAKE_SHARED_LINKER_FLAGS=-Wl,-z,max-page-size=16384'))
+}
+Invoke-Logged 'run\adrenotools-build.log' @($Cmake, '--build', 'tools\adrenotools-android', '-j', "$Jobs", '--target', 'adrenotools', 'main_hook', 'hook_impl')
 
 Write-Host '== 2 patch ps3recomp, configure game'
 $Patch = 'C:\lbp\patches\ps3recomp-lbp.patch'
@@ -71,6 +78,10 @@ New-Item -ItemType Directory -Force $Jni | Out-Null
 & $Strip --strip-unneeded -o "$Jni\libmain.so" 'game\build-android\libmain.so'
 & $Strip --strip-unneeded -o "$Jni\libSDL2.so" 'tools\sdl2-android\lib\libSDL2.so'
 Copy-Item -Force "$Ndk\toolchains\llvm\prebuilt\windows-x86_64\sysroot\usr\lib\aarch64-linux-android\libc++_shared.so" $Jni
+foreach ($so in 'libadrenotools.so', 'src\hook\libmain_hook.so', 'src\hook\libhook_impl.so') {
+    & $Strip --strip-unneeded -o "$Jni\$(Split-Path -Leaf $so)" "tools\adrenotools-android\$so"
+    if ($LASTEXITCODE -ne 0) { Stop-Build "strip $so" }
+}
 Get-ChildItem $Jni | ForEach-Object { '{0,-20} {1,8:N1} MB' -f $_.Name, ($_.Length / 1MB) }
 if ($NoApk) { exit 0 }
 

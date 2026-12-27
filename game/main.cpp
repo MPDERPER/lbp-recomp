@@ -37,6 +37,7 @@
  * passthrough to <windows.h>; off Windows the toolkit's shim supplies the same
  * names over pthreads and mmap, so the call sites below are written once. */
 #include "win32_compat.h"
+#include "ps3emu/thread_name.h"
 
 #include "port_extension.h"   /* optional build extensions (PORT_EXTENSIONS) */
 
@@ -46,6 +47,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef __ANDROID__
+#include <dirent.h>
+#include <dlfcn.h>
+#include <time.h>
+#include <vector>
+#endif
 
 #ifndef _WIN32
 #include "guest_arena.h"   /* the 4 GB aligned guest arena, see alloc_guest_vm */
@@ -195,9 +202,53 @@ extern "C" unsigned ppu_boot_frames_presented(void)
     return (unsigned)g_frames_presented;
 }
 
+#ifdef __ANDROID__
+/* Tells Android 13 and newer that a frame is due every 33 ms. A frame passes through many threads that are each
+ * busy for a short time, so a clock governor sees light work and may keep the cores slow while the frame is late.
+ * The target is a little longer than a frame at full speed: then nothing extra is asked for. LBP_PERF_HINT=0: off. */
+static void frame_deadline(void)
+{
+    static void* session;
+    static int (*report)(void*, int64_t);
+    static int frames;
+    static int64_t last;
+    timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    const int64_t now = ts.tv_sec * 1000000000ll + ts.tv_nsec, took = now - last;
+    last = now;
+    if (session && took < 200000000) report(session, took);      /* longer is loading, or a pause */
+    if (++frames != 900) return;                                 /* by now the game has made its threads */
+    const char* e = getenv("LBP_PERF_HINT");
+    if (e && *e == '0') return;
+    std::vector<int32_t> tids;
+    if (DIR* d = opendir("/proc/self/task")) {
+        while (dirent* t = readdir(d)) {
+            char path[64], name[32] = "";
+            snprintf(path, sizeof path, "/proc/self/task/%d/comm", atoi(t->d_name));
+            FILE* f = atoi(t->d_name) ? fopen(path, "r") : NULL;
+            if (!f) continue;
+            if (fgets(name, sizeof name, f) && (!strcmp(name, "rsx\n") || !strcmp(name, "ppu main\n") || !strcmp(name, "spurs pm\n")))
+                tids.push_back(atoi(t->d_name));
+            fclose(f);
+        }
+        closedir(d);
+    }
+    void* lib = dlopen("libandroid.so", RTLD_NOW);
+    auto manager = (void* (*)())dlsym(lib, "APerformanceHint_getManager");
+    auto create = (void* (*)(void*, const int32_t*, size_t, int64_t))dlsym(lib, "APerformanceHint_createSession");
+    report = (int (*)(void*, int64_t))dlsym(lib, "APerformanceHint_reportActualWorkDuration");
+    void* m = manager && create && report && !tids.empty() ? manager() : NULL;
+    session = m ? create(m, tids.data(), tids.size(), 34000000) : NULL;
+    printf("[phone] frame deadline: %s, %d threads\n", session ? "Android knows it" : "not supported here", (int)tids.size());
+}
+#endif
+
 static void present_guest_frame(void)
 {
     rsx_backend_present();
+#ifdef __ANDROID__
+    frame_deadline();
+#endif
     /* This thread increments and guest threads read, so interlocked rather
      * than a volatile ++, which on arm64 is neither atomic nor a fence. */
     InterlockedIncrement(&g_frames_presented);
@@ -229,6 +280,7 @@ static void keep_off_slow_cores(void)
  * Steps waited 19 ms for one that should have been there already. */
 static DWORD WINAPI vblank_clock(LPVOID)
 {
+    ps3_thread_name("vblank");
     ULONGLONG next_tick = GetTickCount64() * 60;   /* in 1/60 ms: a vblank (59.94 Hz) is exactly 1001 */
     for (;;) {
         const long long early = (long long)(next_tick - GetTickCount64() * 60);
@@ -273,17 +325,20 @@ static bool smoke_needed()
 /* Called in place of func_0019198C, see CMakeLists.txt. */
 void lbp_smoke_on(ppu_context* ctx)
 {
+    static const char* const wanted = getenv("LBP_SMOKE");      /* the player's choice, Settings.java */
+    static const bool never = wanted && *wanted == '0';
     static bool run = true;
     const uint32_t from = (uint32_t)ctx->lr;
     func_0019198C(ctx);
     if (!(uint8_t)ctx->gpr[3]) return;
-    if (from == 0x0019D640) run = smoke_needed();      /* once a frame, before the jobs are built */
+    if (from == 0x0019D640) run = !never && smoke_needed();      /* once a frame, before the jobs are built */
     /* The other two callers (0x0019BF54, 0x0019BF74) start and draw the dissolving: leave them alone. */
     if (!run && (from == 0x0019D640 || from == 0x0019B034)) ctx->gpr[3] = 0;
 }
 
 static DWORD WINAPI frame_clock(LPVOID)
 {
+    ps3_thread_name("rsx");
 #ifdef __ANDROID__
     keep_off_slow_cores();
 #endif
@@ -293,6 +348,7 @@ static DWORD WINAPI frame_clock(LPVOID)
     int rsx_ok = (rsx_backend_init(WINDOW_WIDTH, WINDOW_HEIGHT, title) == 0);
     fprintf(stderr, "[rsx] %s backend init %s\n", RSX_BACKEND_NAME,
             rsx_ok ? "OK -- window open" : "FAILED");
+    ps3_thread_name("rsx");     /* again: SDL's Java side has renamed it */
 
     CreateThread(NULL, 0, vblank_clock, NULL, 0, NULL);
     unsigned last_flip = 0;
@@ -635,11 +691,18 @@ int main(int argc, char** argv)
  * EBOOT.ELF, and an optional env.txt of KEY=VALUE lines that override the defaults.
  * -----------------------------------------------------------------------*/
 #include <SDL.h>
+#include <algorithm>
 #include <android/log.h>
+#include <dirent.h>
+#include <dlfcn.h>
 #include <jni.h>
 #include <pthread.h>
+#include <map>
+#include <string>
 #include <sys/stat.h>
+#include <sys/system_properties.h>
 #include <unistd.h>
+#include <vector>
 
 static FILE* s_log;
 static void* lbp_log_pump(void* fdp)   /* stdout+stderr -> log.txt and logcat (tag lbp) */
@@ -651,6 +714,75 @@ static void* lbp_log_pump(void* fdp)   /* stdout+stderr -> log.txt and logcat (t
         __android_log_write(ANDROID_LOG_INFO, "lbp", line);
     }
     return NULL;
+}
+
+static long read_number(const char* path)
+{
+    long v = -1;
+    if (FILE* f = fopen(path, "r")) { if (fscanf(f, "%ld", &v) != 1) v = -1; fclose(f); }
+    return v;
+}
+
+/* What a player's log must tell when the game is slow: which phone, how fast its cores run, whether it is too warm, and
+ * which threads have no time left. "gpu_busy" in the frame rate line is the other half. */
+static void* phone_log(void*)
+{
+    char model[PROP_VALUE_MAX] = "?", soc[PROP_VALUE_MAX] = "?", os[PROP_VALUE_MAX] = "?";
+    __system_property_get("ro.product.model", model);
+    __system_property_get("ro.soc.model", soc);
+    __system_property_get("ro.build.version.release", os);
+    std::string all;       /* one printf: other threads print too */
+    char path[320];
+    int cores = 0;
+    for (; cores < 64; cores++) {
+        snprintf(path, sizeof path, "/sys/devices/system/cpu/cpu%d/cpu_capacity", cores);
+        const long cap = read_number(path);
+        snprintf(path, sizeof path, "/sys/devices/system/cpu/cpu%d/cpufreq/cpuinfo_max_freq", cores);
+        const long khz = read_number(path);
+        if (cap < 0 && khz < 0) break;
+        all += " " + std::to_string(cap) + "/" + std::to_string(khz / 1000);
+    }
+    printf("[phone] %s, chip %s, Android %s, cores (capacity/top MHz):%s\n", model, soc, os, all.c_str());
+    void* lib = dlopen("libandroid.so", RTLD_NOW);       /* the heat needs Android 11 */
+    auto acquire = (void* (*)())dlsym(lib, "AThermal_acquireManager");
+    auto status = (int (*)(void*))dlsym(lib, "AThermal_getCurrentThermalStatus");
+    void* thermal = acquire && status ? acquire() : NULL;
+    std::map<int, long> before;
+    for (;;) {
+        const time_t t0 = time(NULL);
+        sleep(10);
+        std::vector<std::pair<long, std::string>> busy;
+        std::map<int, long> now;
+        if (DIR* d = opendir("/proc/self/task")) {
+            while (dirent* e = readdir(d)) {
+                const int tid = atoi(e->d_name);
+                char line[512], *name, *rest;
+                snprintf(path, sizeof path, "/proc/self/task/%d/stat", tid);
+                FILE* f = tid ? fopen(path, "r") : NULL;
+                if (!f) continue;
+                long user, sys;
+                if (fgets(line, sizeof line, f) && (name = strchr(line, '(')) && (rest = strrchr(line, ')')) &&
+                    sscanf(rest + 1, " %*c %*d %*d %*d %*d %*d %*u %*u %*u %*u %*u %ld %ld", &user, &sys) == 2) {
+                    now[tid] = user + sys;
+                    *rest = 0;
+                    if (before.count(tid)) busy.emplace_back(user + sys - before[tid], name + 1);
+                }
+                fclose(f);
+            }
+            closedir(d);
+        }
+        before.swap(now);
+        const long all = sysconf(_SC_CLK_TCK) * std::max<long>(1, time(NULL) - t0);
+        std::sort(busy.rbegin(), busy.rend());
+        std::string s = "[phone] heat " + (thermal ? std::to_string(status(thermal)) : std::string("?")) + ", MHz";
+        for (int i = 0; i < cores; i++) {
+            snprintf(path, sizeof path, "/sys/devices/system/cpu/cpu%d/cpufreq/scaling_cur_freq", i);
+            s += " " + std::to_string(read_number(path) / 1000);
+        }
+        s += ", busiest threads:";
+        for (size_t i = 0; i < busy.size() && i < 8; i++) s += " " + busy[i].second + " " + std::to_string(busy[i].first * 100 / all) + "%";
+        printf("%s\n", s.c_str());
+    }
 }
 
 /* TouchPad.java, the on-screen pad. */
@@ -683,6 +815,7 @@ int main(int, char**)
         dup2(fds[1], 1); dup2(fds[1], 2); close(fds[1]);
         setvbuf(stdout, NULL, _IOLBF, 0); setvbuf(stderr, NULL, _IONBF, 0);
         pthread_t t; pthread_create(&t, NULL, lbp_log_pump, (void*)(intptr_t)fds[0]);
+        pthread_create(&t, NULL, phone_log, NULL);
     }
 
     /* What only Android needs; the rest is in lbp_defaults. overwrite=0 keeps anything already set. */
@@ -692,7 +825,8 @@ int main(int, char**)
     /* Shaders built once stay built: 11 s of the tutorial went into building them mid-game. */
     snprintf(path, sizeof path, "%s/shaders", base); mkdir(path, 0700);
     setenv("PS3RECOMP_SPIRV_CACHE", path, 0);
-    snprintf(path, sizeof path, "%s/shaders/pipelines.bin", base);
+    /* A file of its own for a driver the player chose, so going back to the device's own does not build all again. */
+    snprintf(path, sizeof path, "%s/shaders/pipelines%s.bin", base, getenv("PS3RECOMP_VK_DRIVER") ? "-own" : "");
     setenv("PS3RECOMP_VK_PIPELINE_CACHE", path, 0);
     setenv("PS3RECOMP_FULLSCREEN", "1", 0);
     /* SPU floats run natively in the SPU's own rounding mode: same bits as the emulation, about a quarter less SPU time. */

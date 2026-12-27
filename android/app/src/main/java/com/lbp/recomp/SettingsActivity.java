@@ -1,11 +1,14 @@
 package com.lbp.recomp;
 
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.StateListDrawable;
+import android.os.Build;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
@@ -21,10 +24,14 @@ import android.widget.Toast;
 
 import com.lbp.recomp.Settings.Key;
 
+import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 
 /** The resolution, and the touch controls' settings with the pad beside them as the game will draw it. Every change is saved at once: the game may be on the other screen. */
 public class SettingsActivity extends Activity {
+    private static final int DRIVER = 1;
+    private static boolean unpacking;       // outlives this screen
     private Settings settings;
     private TouchPad pad;
     private int gap;
@@ -44,6 +51,10 @@ public class SettingsActivity extends Activity {
                 "0.5x\n360", "0.75x\n540", "1x\n720", "1.25x\n900", "1.5x\n1080", "2x\n1440");
         text(list, "The small number is the picture's height. It is always 1280 wide, as the game draws it. "
                 + "Higher is sharper, but warmer and maybe slower. Lower is cooler, but coarser. If the game is still open, close it first.", 28);
+        heading(list, "Smoke", Paper.PINK);
+        choices(list, Key.LBP_SMOKE, Paper.PINK, new int[] { 1, 0 }, "On", "Off");
+        text(list, "Off is less work for the processor when things go up in smoke. Try it if the game is in slow motion and a lower picture does not help.", 28);
+        driver(list);
         heading(list, "Touch controls", Paper.GREEN);
         choices(list, Key.LBP_TOUCH, Paper.GREEN, new int[] { 1, 2, 0 }, "Automatic", "Always", "Off");
         text(list, "Automatic hides them while a controller is connected.", 28);
@@ -64,6 +75,61 @@ public class SettingsActivity extends Activity {
         page.addView(new Screen(), new LinearLayout.LayoutParams(0, -1, 1));
         setContentView(page);
         sizes.requestFocus();
+    }
+
+    private void driver(LinearLayout list) {
+        heading(list, "Graphics driver", Paper.ORANGE);
+        boolean adreno = new File("/dev/kgsl-3d0").exists();
+        if (!adreno && !new File("/dev/mali0").exists()) {
+            text(list, "This device's graphics chip cannot use another driver. Its own is updated with the system.", 28);
+            return;
+        }
+        String name = new Driver(getFilesDir()).name();
+        if (name != null) choices(list, Key.LBP_DRIVER, Paper.ORANGE, new int[] { 0, 1 }, "This device's own", name);
+        Button file = Paper.button(this, name == null ? "Choose a driver file" : "Choose another file", Paper.ORANGE, 34);
+        file.setOnClickListener(v -> {
+            if (SaveCopies.gameRuns(this)) {
+                say("Close the game first.");
+                return;
+            }
+            try {
+                startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), DRIVER);
+            } catch (ActivityNotFoundException e) {
+                say("This device has no file picker.");
+            }
+        });
+        list.addView(file, -2, -2);
+        text(list, (adreno ? "For Snapdragon (Adreno): a zip with a Turnip driver. It can cure a wrong picture or be faster, or slower. "
+                : "For Mali this is an experiment: a bad driver can freeze or restart the device. ")
+                + "A driver is a program that runs inside this app: only use one from people you trust.", 28);
+    }
+
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        if (request != DRIVER || result != RESULT_OK || data == null || data.getData() == null) return;
+        if (unpacking || SaveCopies.gameRuns(this)) {
+            say(unpacking ? "The driver is being unpacked." : "Close the game first.");
+            return;
+        }
+        unpacking = true;
+        new Thread(() -> {      // a file from a cloud drive takes a while
+            String wrong = null;
+            try (InputStream in = getContentResolver().openInputStream(data.getData())) {
+                if (in == null) throw new IOException("This file cannot be read.");
+                new Driver(getFilesDir()).install(in, Build.VERSION.SDK_INT);
+            } catch (IOException | RuntimeException e) {
+                wrong = "No driver was added: " + e.getMessage();
+            }
+            String end = wrong;
+            runOnUiThread(() -> {
+                unpacking = false;
+                if (end != null) {
+                    say(end);
+                    return;
+                }
+                change(Key.LBP_DRIVER, 1);
+                if (!isDestroyed()) recreate();
+            });
+        }, "driver").start();
     }
 
     private void say(String words) { Toast.makeText(this, words, Toast.LENGTH_LONG).show(); }
@@ -100,7 +166,8 @@ public class SettingsActivity extends Activity {
             b.setDefaultFocusHighlightEnabled(false);
             b.setGravity(Gravity.CENTER);
             b.setPadding(side, top, side, top);
-            b.setId(values[i] + 1);      // 0 is not an id
+            b.setId(values[i] + 1);
+            b.setSaveEnabled(false);        // other groups use the same ids: Android would put their choice back here      // 0 is not an id
             group.addView(b, new RadioGroup.LayoutParams(0, -2, 1));
         }
         group.check(settings.get(key) + 1);

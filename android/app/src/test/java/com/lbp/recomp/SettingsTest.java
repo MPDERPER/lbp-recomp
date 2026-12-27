@@ -2,7 +2,9 @@ package com.lbp.recomp;
 
 import com.lbp.recomp.Settings.Key;
 
+import java.io.BufferedReader;
 import java.io.File;
+import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -16,6 +18,8 @@ final class SettingsTest {
         checks++;
         if (!want.equals(got)) throw new AssertionError(what + ": want " + want + ", got " + got);
     }
+
+    static int lower(String log, int now) throws Exception { return Settings.lowerResolution(new BufferedReader(new StringReader(log)), now); }
 
     public static void main(String[] args) throws Exception {
         File folder = Files.createTempDirectory("settings").toFile();
@@ -32,7 +36,7 @@ final class SettingsTest {
         s.set(Key.LBP_TOUCH_SIZE, 85);
         s.save();
         eq("other lines are kept, ours are there once", List.of("# mine é", "LATER=1.5", "no sign",
-                "LBP_RESOLUTION=100", "LBP_TOUCH=2", "LBP_TOUCH_SIZE=85", "LBP_TOUCH_OPACITY=100", "LBP_TOUCH_INSET=0"),
+                "LBP_RESOLUTION=100", "LBP_DRIVER=0", "LBP_SMOKE=1", "LBP_TOUCH=2", "LBP_TOUCH_SIZE=85", "LBP_TOUCH_OPACITY=100", "LBP_TOUCH_INSET=0"),
                 Files.readAllLines(file, StandardCharsets.UTF_8));
         eq("saved and read again", 85, new Settings(folder).get(Key.LBP_TOUCH_SIZE));
         eq("no half file left", 1, folder.list().length);
@@ -40,6 +44,18 @@ final class SettingsTest {
         eq("double resolution of an older version", 200, new Settings(folder).get(Key.LBP_RESOLUTION));
         Files.delete(file);
         Files.delete(folder.toPath());
+
+        String slow = "[RSX FPS] display=19.90 guest=19.90 avg_ms=50.25 p95_ms=66.70 max_ms=70.00 age_s=0.00 clock=host_present_call window=1 gpu_busy=97%\n";
+        eq("graphics chip too slow", 50, lower(slow.repeat(20), 100));
+        String high = "[RSX vulkan] internal resolution x1.5: 1280x1080\n", low = "[RSX vulkan] internal resolution x0.5: 1280x360\n";
+        eq("from a high one", 100, lower(high + slow.repeat(20), 150));
+        eq("already the lowest", 0, lower(low + slow.repeat(20), 50));
+        eq("lower chosen since", 0, lower(high + slow.repeat(20), 100));
+        eq("driver of their own", Settings.DRIVER_REFUSED, lower("[RSX vulkan] own driver a.so: does not work here, using the device's own\n" + slow, 100));
+        eq("only a moment", 0, lower(slow.repeat(19), 100));
+        eq("the processor is too slow", 0, lower(slow.replace("97%", "60%").repeat(99), 100));
+        eq("fast enough", 0, lower(slow.replace("guest=19.90", "guest=29.97").repeat(99), 100));
+        eq("not measured", 0, lower(slow.replace("97%", "?").repeat(99), 100));
         System.out.println("PASS SettingsTest, " + checks + " checks");
     }
 }

@@ -1,5 +1,6 @@
 package com.lbp.recomp;
 
+import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -10,6 +11,8 @@ import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * settings.txt in the app's files folder, NAME=value lines: the launcher writes it, the game reads it.
@@ -19,6 +22,8 @@ final class Settings {
     /** The names are the ones in the file. */
     enum Key {
         LBP_RESOLUTION(100, 50, 200),   // percent of the PS3's 720 rows; the game reads it when it starts
+        LBP_DRIVER(0, 0, 1),            // graphics driver: 0 the device's own, 1 the player's (Driver.java)
+        LBP_SMOKE(1, 0, 1),             // 0: never calculate smoke, less work for a weak processor
         LBP_TOUCH(1, 0, 2),             // on-screen pad: 0 off, 1 while no controller is connected, 2 always
         LBP_TOUCH_SIZE(100, 70, 130),   // percent
         LBP_TOUCH_OPACITY(100, 20, 100),
@@ -27,6 +32,25 @@ final class Settings {
         final int normal, min, max;
 
         Key(int normal, int min, int max) { this.normal = normal; this.min = min; this.max = max; }
+    }
+
+    private static final Pattern SPEED = Pattern.compile("^\\[RSX FPS\\].* guest=([0-9.]+) .* gpu_busy=(\\d+)%");
+
+    private static final Pattern PLAYED = Pattern.compile("^\\[RSX vulkan\\] internal resolution x([0-9.]+)");
+    static final int DRIVER_REFUSED = -1;
+
+    /** What to offer after a game whose log shows that the graphics chip slowed it down for 20 seconds or more, or 0. set: the resolution chosen now. */
+    static int lowerResolution(BufferedReader log, int set) throws IOException {
+        int slow = 0, now = 100;
+        for (String line; (line = log.readLine()) != null; ) {
+            if (line.startsWith("[RSX vulkan] own driver") && line.contains("does not work here")) return DRIVER_REFUSED;
+            Matcher played = PLAYED.matcher(line);
+            if (played.find()) now = (int) Math.round(Double.parseDouble(played.group(1)) * 100);
+            Matcher m = SPEED.matcher(line);        // one line a second
+            if (m.find() && Double.parseDouble(m.group(1)) < 27 && Integer.parseInt(m.group(2)) >= 90) slow++;
+        }
+        int lower = slow < 20 ? 0 : now > 100 ? 100 : now > 50 ? 50 : 0;
+        return lower < set ? lower : 0;
     }
 
     private final Path file;

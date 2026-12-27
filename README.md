@@ -39,6 +39,8 @@ The app is tested on **one device, the AYN Thor** (Android 13). Yours may behave
 | Setting | Choices | What it does |
 |---|---|---|
 | Picture | 0.5x, 0.75x, **1x**, 1.25x, 1.5x, 2x | The picture's height, from 360 to 1440 rows; it is always 1280 wide. Higher is sharper, but warmer and maybe slower. Close the game first. |
+| Smoke | **On**, Off | Off is less work for the processor when things go up in smoke. For devices where the game is in slow motion. |
+| Graphics driver | **This device's own**, or a driver file | For Snapdragon (Adreno) phones: a zip with a Turnip driver, the same kind that emulators use. It can cure a wrong picture, and be faster or slower. On Mali it is an experiment. PowerVR phones (such as the Pixel 11 Pro) have no such drivers. A driver is a program: only use one from people you trust. |
 | Touch controls | **Automatic**, Always, Off | Automatic hides them while a controller is connected. |
 | Size, Visibility, Toward the middle | sliders | How the touch buttons look and where they sit. |
 
@@ -46,7 +48,8 @@ The app is tested on **one device, the AYN Thor** (Android 13). Yours may behave
 
 ## When something goes wrong
 
-- **Slow, or too warm:** choose 0.75x or 0.5x. If that changes nothing, the processor is the limit, not the graphics chip: the game then runs in slow motion, because it counts in frames.
+- **Slow, or too warm:** choose 0.75x or 0.5x. If that changes nothing, the processor is the limit, not the graphics chip: the game then runs in slow motion, because it counts in frames. From version 0.3.0 the launcher suggests a lower resolution by itself when the graphics chip was the limit, and the log names the one that was.
+- **It stops right after you chose a driver file:** open the launcher again. It offers to go back to the device's own driver.
 - **"Needs BCUS98208", "still encrypted" or "not the same as the original":** the app names the file. It needs an unchanged, decrypted copy of that exact disc.
 - **Anything else:** [open an issue](https://github.com/MPDERPER/lbp-recomp/issues/new/choose) with your device, its Android version, what you saw, and the log: before you start the game again, open the launcher, tap **About**, then **Save log** (from version 0.2.0). The file is in `Documents/LittleBigPlanet`. Reports from other devices help most now, also when everything works.
 

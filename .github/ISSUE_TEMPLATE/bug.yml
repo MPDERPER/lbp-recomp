@@ -9,7 +9,7 @@ body:
     attributes: { label: Device and Android version, placeholder: AYN Thor, Android 13 }
     validations: { required: true }
   - type: input
-    attributes: { label: Version of the app, description: It is at the top of About., placeholder: 0.2.0 }
+    attributes: { label: Version of the app, description: It is at the top of About., placeholder: 0.3.0 }
     validations: { required: true }
   - type: dropdown
     attributes: { label: Resolution in Settings, options: [0.5x, 0.75x, 1x (normal), 1.25x, 1.5x, 2x] }

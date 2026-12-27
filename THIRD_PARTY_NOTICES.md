@@ -67,4 +67,4 @@ SOFTWARE.
 
 ## Not in this repo
 
-The build fetches SDL2 (zlib), glslang, SPIRV-Tools and Vulkan-Headers into `tools/` (`INSTALLED.md`). Binaries built from them need those licences shipped beside them. The Android app shows them, and LLVM's for `libc++_shared.so`, under About.
+The build fetches SDL2 (zlib), glslang, SPIRV-Tools, Vulkan-Headers and, for Android, libadrenotools with liblinkernsbypass (both BSD-2-Clause) into `tools/` (`INSTALLED.md`). Binaries built from them need those licences shipped beside them. The Android app shows them, and LLVM's for `libc++_shared.so`, under About.
