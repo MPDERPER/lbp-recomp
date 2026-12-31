@@ -131,10 +131,11 @@ public class LauncherActivity extends Activity {
             if (restoring) say(RESTORING);
             else startActivity(new Intent(this, LbpActivity.class));
         });
-        strip(column, "Settings", "Picture, driver, touch", Paper.BLUE, 1.3f, this::settings);
+        strip(column, "Settings", "Picture, language, touch", Paper.BLUE, 1.3f, this::settings);
         strip(column, "Saves", "Copies of your save", Paper.ORANGE, -1, this::savesSheet);
         strip(column, "Your game", "Complete, version 1.30", Paper.GREEN, 1.5f, () -> sheet("Your game", "LittleBigPlanet Game of the Year Edition (" + GameImport.TITLE
-                + "), version 1.30.\n\nAll " + items.size() + " files are here. They are in this app's own folder, so removing the app removes them too. The copies of your save stay."));
+                + "), version 1.30.\n\nAll " + items.size() + " files are here. They are in this app's own folder, so removing the app removes them too. The copies of your save stay.\n\n"
+                + "Costumes and levels: the extra packs of this edition are part of the disc. Packs that were sold apart in the PlayStation Store are not supported yet."));
         strip(column, "About", "Credits and licences", Paper.PURPLE, -1.2f, this::about);
         for (int id : InputDevice.getDeviceIds()) {
             InputDevice d = InputDevice.getDevice(id);

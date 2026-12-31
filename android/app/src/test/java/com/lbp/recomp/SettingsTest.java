@@ -9,6 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Locale;
 
 /** settings.txt, on a PC: scripts/test_touch.sh */
 final class SettingsTest {
@@ -36,7 +37,7 @@ final class SettingsTest {
         s.set(Key.LBP_TOUCH_SIZE, 85);
         s.save();
         eq("other lines are kept, ours are there once", List.of("# mine é", "LATER=1.5", "no sign",
-                "LBP_RESOLUTION=100", "LBP_DRIVER=0", "LBP_SMOKE=1", "LBP_TOUCH=2", "LBP_TOUCH_SIZE=85", "LBP_TOUCH_OPACITY=100", "LBP_TOUCH_INSET=0"),
+                "LBP_RESOLUTION=100", "LBP_STRETCH=0", "LBP_DRIVER=0", "LBP_SMOKE=1", "LBP_LANGUAGE=-1", "LBP_OVERLAY=0", "LBP_TOUCH=2", "LBP_TOUCH_SIZE=85", "LBP_TOUCH_OPACITY=100", "LBP_TOUCH_INSET=0"),
                 Files.readAllLines(file, StandardCharsets.UTF_8));
         eq("saved and read again", 85, new Settings(folder).get(Key.LBP_TOUCH_SIZE));
         eq("no half file left", 1, folder.list().length);
@@ -56,6 +57,10 @@ final class SettingsTest {
         eq("the processor is too slow", 0, lower(slow.replace("97%", "60%").repeat(99), 100));
         eq("fast enough", 0, lower(slow.replace("guest=19.90", "guest=29.97").repeat(99), 100));
         eq("not measured", 0, lower(slow.replace("97%", "?").repeat(99), 100));
+        eq("their language", 5, Language.of(-1, Locale.ITALY));
+        eq("a Norwegian phone", 15, Language.of(-1, Locale.forLanguageTag("nb-NO")));
+        eq("one the game does not have", 1, Language.of(-1, Locale.forLanguageTag("tr")));
+        eq("Japanese, number 0", 0, Language.of(0, Locale.ITALY));
         System.out.println("PASS SettingsTest, " + checks + " checks");
     }
 }

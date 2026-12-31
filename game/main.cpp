@@ -218,7 +218,7 @@ static void frame_deadline(void)
     const int64_t now = ts.tv_sec * 1000000000ll + ts.tv_nsec, took = now - last;
     last = now;
     if (session && took < 200000000) report(session, took);      /* longer is loading, or a pause */
-    if (++frames != 900) return;                                 /* by now the game has made its threads */
+    if (++frames != 150 && frames != 900) return;                /* soon, and again when the game has made all its threads */
     const char* e = getenv("LBP_PERF_HINT");
     if (e && *e == '0') return;
     std::vector<int32_t> tids = { (int32_t)gettid(), s_game_tid };      /* the drawing thread, which calls this, and the game's */
@@ -228,7 +228,7 @@ static void frame_deadline(void)
             snprintf(path, sizeof path, "/proc/self/task/%d/comm", atoi(t->d_name));
             FILE* f = atoi(t->d_name) ? fopen(path, "r") : NULL;
             if (!f) continue;
-            if (fgets(name, sizeof name, f) && (!strcmp(name, "spurs pm\n") || !strcmp(name, "spurs kernel\n")))
+            if (fgets(name, sizeof name, f) && (!strcmp(name, "spurs pm\n") || !strcmp(name, "spurs kernel\n") || !strcmp(name, "spu job\n")))
                 tids.push_back(atoi(t->d_name));
             fclose(f);
         }
@@ -238,6 +238,8 @@ static void frame_deadline(void)
     auto manager = (void* (*)())dlsym(lib, "APerformanceHint_getManager");
     auto create = (void* (*)(void*, const int32_t*, size_t, int64_t))dlsym(lib, "APerformanceHint_createSession");
     report = (int (*)(void*, int64_t))dlsym(lib, "APerformanceHint_reportActualWorkDuration");
+    auto close = (void (*)(void*))dlsym(lib, "APerformanceHint_closeSession");
+    if (session && close) close(session);
     void* m = manager && create && report ? manager() : NULL;
     session = m ? create(m, tids.data(), tids.size(), 34000000) : NULL;
     printf("[phone] frame deadline: %s, %d threads\n", session ? "Android knows it" : "not supported here", (int)tids.size());
@@ -333,8 +335,9 @@ void lbp_smoke_on(ppu_context* ctx)
     func_0019198C(ctx);
     if (!(uint8_t)ctx->gpr[3]) return;
     if (from == 0x0019D640) run = !never && smoke_needed();      /* once a frame, before the jobs are built */
-    /* The other two callers (0x0019BF54, 0x0019BF74) start and draw the dissolving: leave them alone. */
-    if (!run && (from == 0x0019D640 || from == 0x0019B034)) ctx->gpr[3] = 0;
+    /* The other two callers (0x0019BF54, 0x0019BF74) start and draw the dissolving: they wake the smoke up. With smoke off
+     * for good they must hear no too: only the smoke counts the dissolving down, so what started would be drawn forever. */
+    if (never || (!run && (from == 0x0019D640 || from == 0x0019B034))) ctx->gpr[3] = 0;
 }
 
 static DWORD WINAPI frame_clock(LPVOID)
@@ -724,8 +727,29 @@ static long read_number(const char* path)
     return v;
 }
 
+static pthread_mutex_t s_threads_mu = PTHREAD_MUTEX_INITIALIZER;
+static std::string s_threads;      /* the busiest of the last 10 s, for Overlay.java */
+
+#ifdef LBP_PGO_GEN
+/* First stage of a build that learns from a run: the counters to a file every 20 s, as Android kills the game rather than
+ * letting it exit. From RACiT (MIT, github.com/HighDrexler/RACiT). */
+extern "C" int __llvm_profile_write_file(void);
+extern "C" void __llvm_profile_set_filename(const char*);
+extern "C" void __llvm_profile_reset_counters(void);
+static void* pgo_write(void* path)
+{
+    __llvm_profile_set_filename((const char*)path);
+    for (;;) {   /* each write adds to the file, so what it holds must not be counted again */
+        sleep(20);
+        fprintf(stderr, "[pgo] counters written: %d\n", __llvm_profile_write_file());
+        __llvm_profile_reset_counters();
+    }
+    return NULL;
+}
+#endif
 /* What a player's log must tell when the game is slow: which phone, how fast its cores run, whether it is too warm, and
  * which threads have no time left. "gpu_busy" in the frame rate line is the other half. */
+
 static void* phone_log(void*)
 {
     char model[PROP_VALUE_MAX] = "?", soc[PROP_VALUE_MAX] = "?", os[PROP_VALUE_MAX] = "?";
@@ -766,7 +790,7 @@ static void* phone_log(void*)
                     sscanf(rest + 1, " %*c %*d %*d %*d %*d %*d %*u %*u %*u %*u %*u %ld %ld", &user, &sys) == 2) {
                     now[tid] = user + sys;
                     *rest = 0;
-                    if (before.count(tid)) busy.emplace_back(user + sys - before[tid], name + 1);
+                    if (before.count(tid)) busy.emplace_back(user + sys - before[tid], tid == s_game_tid ? "ppu main" : name + 1);   /* SDL renames the game's */
                 }
                 fclose(f);
             }
@@ -780,9 +804,13 @@ static void* phone_log(void*)
             snprintf(path, sizeof path, "/sys/devices/system/cpu/cpu%d/cpufreq/scaling_cur_freq", i);
             s += " " + std::to_string(read_number(path) / 1000);
         }
-        s += ", busiest threads:";
-        for (size_t i = 0; i < busy.size() && i < 12; i++) s += " " + busy[i].second + " " + std::to_string(busy[i].first * 100 / all) + "%";
-        printf("%s\n", s.c_str());
+        std::string threads;
+        for (size_t i = 0; i < busy.size() && i < 12; i++) threads += " " + busy[i].second + " " + std::to_string(busy[i].first * 100 / all) + "%";
+        printf("%s, busiest threads:%s\n", s.c_str(), threads.c_str());
+        pthread_mutex_lock(&s_threads_mu);
+        s_threads.clear();
+        for (size_t i = 0; i < busy.size() && i < 6; i++) s_threads += busy[i].second + " " + std::to_string(busy[i].first * 100 / all) + "%\n";
+        pthread_mutex_unlock(&s_threads_mu);
     }
 }
 
@@ -791,6 +819,19 @@ extern "C" int  cellPad_gamepad(void);
 extern "C" void cellPad_set_touch(unsigned long long state);
 extern "C" JNIEXPORT jint JNICALL Java_com_lbp_recomp_TouchPad_nativeGamepad(JNIEnv*, jclass) { return cellPad_gamepad(); }
 extern "C" JNIEXPORT void JNICALL Java_com_lbp_recomp_TouchPad_nativeSetTouch(JNIEnv*, jclass, jlong state) { cellPad_set_touch((unsigned long long)state); }
+
+/* Overlay.java, the numbers over the game. */
+extern "C" void rsx_vulkan_backend_stats(float out[5]);
+extern "C" JNIEXPORT jstring JNICALL Java_com_lbp_recomp_Overlay_nativeStats(JNIEnv* env, jclass, jfloatArray out)
+{
+    float v[5];
+    rsx_vulkan_backend_stats(v);
+    env->SetFloatArrayRegion(out, 0, 5, v);
+    pthread_mutex_lock(&s_threads_mu);
+    const std::string t = s_threads;
+    pthread_mutex_unlock(&s_threads_mu);
+    return env->NewStringUTF(t.c_str());
+}
 
 static void* lbp_game_thread(void* argv)
 {
@@ -818,6 +859,10 @@ int main(int, char**)
         setvbuf(stdout, NULL, _IOLBF, 0); setvbuf(stderr, NULL, _IONBF, 0);
         pthread_t t; pthread_create(&t, NULL, lbp_log_pump, (void*)(intptr_t)fds[0]);
         pthread_create(&t, NULL, phone_log, NULL);
+#ifdef LBP_PGO_GEN
+        static char prof[600]; snprintf(prof, sizeof prof, "%s/pgo.profraw", base);
+        pthread_create(&t, NULL, pgo_write, prof);
+#endif
     }
 
     /* What only Android needs; the rest is in lbp_defaults. overwrite=0 keeps anything already set. */

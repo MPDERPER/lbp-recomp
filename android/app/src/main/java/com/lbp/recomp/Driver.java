@@ -7,10 +7,12 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
+import java.util.Collections;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
-import java.util.zip.ZipInputStream;
+import java.util.zip.ZipException;
+import java.util.zip.ZipFile;
 
 /**
  * The graphics driver the player brought: a zip with meta.json and its libraries, the form Turnip builds for
@@ -19,6 +21,7 @@ import java.util.zip.ZipInputStream;
  */
 final class Driver {
     private static final long MOST = 256L << 20;
+    private static final String NO_META = "This is not a driver file: it has no meta.json that names a library.";
     private final File folder, mark;
 
     Driver(File inner) {
@@ -49,24 +52,29 @@ final class Driver {
         delete(part);
         Files.createDirectories(part.toPath());
         try {
-            long left = MOST;
-            byte[] buffer = new byte[1 << 16];
-            try (ZipInputStream zip = new ZipInputStream(file)) {
-                for (ZipEntry e; (e = zip.getNextEntry()) != null; ) {
-                    String name = e.getName();
-                    // Only plain names: nothing may land outside the folder. The rest is read past, and counts: it may be a zip of anything.
-                    File out = e.isDirectory() || !name.matches("[\\w+-][\\w.+-]*") ? null : new File(part, name);
-                    try (OutputStream o = out == null ? null : Files.newOutputStream(out.toPath())) {
-                        for (int n; (n = zip.read(buffer)) > 0; ) {
-                            if ((left -= n) < 0) throw new IOException("This file is too big for a driver.");
-                            if (o != null) o.write(buffer, 0, n);
-                        }
-                    }
-                    if (out != null) out.setReadOnly();
+            // Through a file, not as a stream: some zips only tell in the list at their end how long their files are.
+            File whole = new File(part, "zip");
+            copy(file, whole, MOST);
+            try (ZipFile zip = new ZipFile(whole)) {
+                String top = null;      // the folder meta.json is in: some zips have everything one folder deeper
+                for (ZipEntry e : Collections.list(zip.entries()))
+                    if (e.getName().matches("([^/]*/)?meta\\.json") && (top == null || e.getName().length() < top.length() + 9))
+                        top = e.getName().substring(0, e.getName().length() - 9);
+                if (top == null) throw new IOException(NO_META);
+                long left = MOST;
+                for (ZipEntry e : Collections.list(zip.entries())) {
+                    String name = e.getName().startsWith(top) ? e.getName().substring(top.length()) : "";
+                    if (e.isDirectory() || name.equals("zip") || !name.matches("[\\w+-][\\w.+-]*")) continue;     // only plain names: nothing may land outside the folder
+                    File out = new File(part, name);
+                    try (InputStream in = zip.getInputStream(e)) { left -= copy(in, out, left); }
+                    out.setReadOnly();
                 }
+            } catch (ZipException e) {
+                throw new IOException("This is not a driver file: it is not a zip (" + e.getMessage() + ").");
             }
+            whole.delete();
             String meta = meta(part), library = meta == null ? null : value(meta, "libraryName");
-            if (library == null) throw new IOException("This is not a driver file: it has no meta.json that names a library.");
+            if (library == null) throw new IOException(NO_META);
             if (!isArm64(new File(part, new File(library).getName())) || !library.equals(new File(library).getName()))
                 throw new IOException("This driver has no library for this kind of device.");
             Matcher min = Pattern.compile("\"minApi\"\\s*:\\s*(\\d{1,4})").matcher(meta);
@@ -103,6 +111,16 @@ final class Driver {
     private static String value(String json, String key) {
         Matcher m = Pattern.compile("\"" + key + "\"\\s*:\\s*\"([^\"\\\\]+)\"").matcher(json);
         return m.find() ? m.group(1).trim() : null;
+    }
+
+    private static long copy(InputStream in, File to, long most) throws IOException {
+        long all = 0;
+        byte[] buffer = new byte[1 << 16];
+        try (OutputStream o = Files.newOutputStream(to.toPath())) {
+            for (int n; (n = in.read(buffer)) > 0; o.write(buffer, 0, n))
+                if ((all += n) > most) throw new IOException("This file is too big for a driver.");
+        }
+        return all;
     }
 
     private static boolean isArm64(File library) throws IOException {

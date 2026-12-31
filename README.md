@@ -16,7 +16,9 @@ The app is tested on **one device, the AYN Thor** (Android 13). Yours may behave
 | Pod and story map | work, 30 fps on the Thor |
 | First Steps (first story level) | its first part runs at 28-30 fps on the Thor; not played to its end yet |
 | All later levels, Create mode | not tested |
-| Online: community levels, playing together | off, and there are no plans for it |
+| Playing together on one device | a second player can join with Start; tested with simulated controllers only, please tell us how real ones do |
+| Online: community levels, playing together | off |
+| Costume and level packs | the packs of this edition are part of the disc; packs sold apart in the PlayStation Store are not supported yet |
 | Typing text with a keyboard | does not work |
 
 ## What you need
@@ -39,8 +41,11 @@ The app is tested on **one device, the AYN Thor** (Android 13). Yours may behave
 | Setting | Choices | What it does |
 |---|---|---|
 | Picture | 0.5x, 0.75x, **1x**, 1.25x, 1.5x, 2x | The picture's height, from 360 to 1440 rows; it is always 1280 wide. Higher is sharper, but warmer and maybe slower. Close the game first. |
+| Shape | **True shape**, Fill the screen | The game is 16:9. Fill the screen stretches it over the black bars of a wider or squarer screen. |
 | Smoke | **On**, Off | Off is less work for the processor when things go up in smoke. For devices where the game is in slow motion. |
 | Graphics driver | **This device's own**, or a driver file | For Snapdragon (Adreno) phones: a zip with a Turnip driver, the same kind that emulators use. It can cure a wrong picture, and be faster or slower. On Mali it is an experiment. PowerVR phones (such as the Pixel 11 Pro) have no such drivers. A driver is a program: only use one from people you trust. |
+| Game language | **This device's language**, or one from a list | The game's words and its story teller. It changes the next time the game starts. The launcher stays in English. |
+| Numbers on the screen | **Off**, Simple, Everything | Simple shows the frame rate and how busy the processor and the graphics chip are. Everything adds frame times, clocks, memory, heat and the busiest parts of the game. Full speed is 30 frames per second. |
 | Touch controls | **Automatic**, Always, Off | Automatic hides them while a controller is connected. |
 | Size, Visibility, Toward the middle | sliders | How the touch buttons look and where they sit. |
 
@@ -103,7 +108,7 @@ bash scripts/run_windows.sh 300
 For Android, continue with:
 1. `scripts/setup_toolchains.sh`.
 2. `powershell -File scripts/sdk_packages.ps1`. Running it accepts Google's Android SDK terms, so read them first.
-3. `powershell -File scripts/build-android.ps1`. The app needs an ARMv8.2 phone with dotprod and rcpc, roughly Snapdragon 855 or newer.
+3. `powershell -File scripts/build-android.ps1`. With a recording of your own play (`-Record`, explained in the script) the game needs about 8 % less processor time. The app needs an ARMv8.2 phone with dotprod and rcpc, roughly Snapdragon 855 or newer.
 4. `adb install -r` the APK and launch it once.
 5. Open the app. It asks for a folder with a decrypted copy of your own disc: one `.iso`, or the folder `PS3_GAME`. It downloads the official update from Sony (0.4 GB) and unpacks it, with keys it reads from RPCS3's public source code and does not keep. It checks every file, copies them (7.6 GB) and shows Play. For development, `scripts/push_android.sh` does the same over USB, and `scripts/run_android.sh` starts the game and saves its log.
 

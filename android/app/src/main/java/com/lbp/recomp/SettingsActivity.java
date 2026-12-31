@@ -1,6 +1,7 @@
 package com.lbp.recomp;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.res.ColorStateList;
@@ -51,10 +52,17 @@ public class SettingsActivity extends Activity {
                 "0.5x\n360", "0.75x\n540", "1x\n720", "1.25x\n900", "1.5x\n1080", "2x\n1440");
         text(list, "The small number is the picture's height. It is always 1280 wide, as the game draws it. "
                 + "Higher is sharper, but warmer and maybe slower. Lower is cooler, but coarser. If the game is still open, close it first.", 28);
+        choices(list, Key.LBP_STRETCH, Paper.BLUE, new int[] { 0, 1 }, "True shape", "Fill the screen");
+        text(list, "The game is 16:9. Fill the screen stretches it over the black bars of a wider or squarer screen.", 28);
         heading(list, "Smoke", Paper.PINK);
         choices(list, Key.LBP_SMOKE, Paper.PINK, new int[] { 1, 0 }, "On", "Off");
         text(list, "Off is less work for the processor when things go up in smoke. Try it if the game is in slow motion and a lower picture does not help.", 28);
         driver(list);
+        heading(list, "Game language", Paper.BLUE);
+        language(list);
+        heading(list, "Numbers on the screen", Paper.PINK);
+        choices(list, Key.LBP_OVERLAY, Paper.PINK, new int[] { 0, 1, 2 }, "Off", "Simple", "Everything");
+        text(list, "Simple shows the frame rate and how busy the processor and the graphics chip are. The game's full speed is 30 frames per second.", 28);
         heading(list, "Touch controls", Paper.GREEN);
         choices(list, Key.LBP_TOUCH, Paper.GREEN, new int[] { 1, 2, 0 }, "Automatic", "Always", "Off");
         text(list, "Automatic hides them while a controller is connected.", 28);
@@ -75,6 +83,26 @@ public class SettingsActivity extends Activity {
         page.addView(new Screen(), new LinearLayout.LayoutParams(0, -1, 1));
         setContentView(page);
         sizes.requestFocus();
+    }
+
+    private void language(LinearLayout list) {
+        Language[] all = Language.values();
+        String[] names = new String[all.length + 1];
+        names[0] = "This device's language";
+        int now = 0;
+        for (int i = 0; i < all.length; i++) {
+            names[i + 1] = all[i].name;
+            if (all[i].id == settings.get(Key.LBP_LANGUAGE)) now = i + 1;
+        }
+        int chosen = now;
+        Button b = Paper.button(this, names[now], Paper.BLUE, 34);
+        b.setOnClickListener(v -> new AlertDialog.Builder(this).setTitle("Game language").setSingleChoiceItems(names, chosen, (d, i) -> {
+            change(Key.LBP_LANGUAGE, i == 0 ? -1 : all[i - 1].id);
+            d.dismiss();
+            recreate();
+        }).show());
+        list.addView(b, -2, -2);
+        text(list, "The game's words and its story teller. It changes the next time the game starts. This launcher stays in English.", 28);
     }
 
     private void driver(LinearLayout list) {
@@ -122,8 +150,8 @@ public class SettingsActivity extends Activity {
             String end = wrong;
             runOnUiThread(() -> {
                 unpacking = false;
-                if (end != null) {
-                    say(end);
+                if (end != null) {      // not a toast: players have to read it, and show it to us
+                    if (isDestroyed()) say(end); else new AlertDialog.Builder(this).setMessage(end).setPositiveButton("OK", null).show();
                     return;
                 }
                 change(Key.LBP_DRIVER, 1);

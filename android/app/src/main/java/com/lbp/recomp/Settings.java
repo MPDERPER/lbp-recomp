@@ -22,8 +22,11 @@ final class Settings {
     /** The names are the ones in the file. */
     enum Key {
         LBP_RESOLUTION(100, 50, 200),   // percent of the PS3's 720 rows; the game reads it when it starts
+        LBP_STRETCH(0, 0, 1),           // 1: fill a screen that is not 16:9, out of proportion
         LBP_DRIVER(0, 0, 1),            // graphics driver: 0 the device's own, 1 the player's (Driver.java)
         LBP_SMOKE(1, 0, 1),             // 0: never calculate smoke, less work for a weak processor
+        LBP_LANGUAGE(-1, -1, 19),       // the PS3's number for it, -1: the device's; the game reads it when it starts
+        LBP_OVERLAY(0, 0, 2),           // numbers over the game: 0 none, 1 frame rate and load, 2 everything
         LBP_TOUCH(1, 0, 2),             // on-screen pad: 0 off, 1 while no controller is connected, 2 always
         LBP_TOUCH_SIZE(100, 70, 130),   // percent
         LBP_TOUCH_OPACITY(100, 20, 100),

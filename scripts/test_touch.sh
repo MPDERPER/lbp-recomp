@@ -4,7 +4,7 @@ set -euo pipefail
 cd /c/lbp
 OUT=run/test-touch; mkdir -p "$OUT"
 JDK=toolchains/jdk-17/bin
-"$JDK/javac" -encoding UTF-8 -d "$OUT" android/app/src/main/java/com/lbp/recomp/{TouchLayout,Settings,Saves,Driver}.java android/app/src/test/java/com/lbp/recomp/{TouchLayout,Settings,Saves,Driver}Test.java
+"$JDK/javac" -encoding UTF-8 -d "$OUT" android/app/src/main/java/com/lbp/recomp/{TouchLayout,Settings,Language,Saves,Driver}.java android/app/src/test/java/com/lbp/recomp/{TouchLayout,Settings,Saves,Driver}Test.java
 "$JDK/java" -cp "$OUT" com.lbp.recomp.TouchLayoutTest
 "$JDK/java" -cp "$OUT" com.lbp.recomp.SettingsTest
 "$JDK/java" -cp "$OUT" com.lbp.recomp.SavesTest

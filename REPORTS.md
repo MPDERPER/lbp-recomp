@@ -1118,3 +1118,39 @@ Checked: shader test (137 checks), drawing test, SPU tests for calls, interrupts
 A review of the first part of this version by two separate readers found ten problems, all fixed. The worst: with touch controls set to Off, adding a driver switched it off again at once.
 
 Not checked: any device other than the Thor, so also the Adreno 619 of issue 19 and whether the bubbles and the speed are better on the PowerVR phone of issue 18; a prize bubble on the Thor with this build; the deadline hint on a device whose clocks move; Mali drivers; smoke switched off in a scene that has smoke; the Windows build of this version; levels after the start of First Steps.
+
+### Version 0.4.0 (2026-12-31) - language, numbers on the screen, and fixes from player reports
+
+**New.** Game language (16, or the device's own), numbers on the screen (Off, Simple, Everything), a picture that fills screens that are not 16:9. A second player on the same device already worked and is now in the README: tested with two simulated pads (`PAD_PORTS=2`), not with real ones.
+
+**Found and fixed**
+
+| Report | Cause | Fix | Checked |
+|---|---|---|---|
+| Issue 21: the x2 of the score bubbles never leaves | with Smoke off, `func_0019198C` was skipped whole. It draws the smoke, and it also counts the x2 away | only the smoke is skipped | on the Thor with Smoke off: five bubbles in a row give the x2, it shows and leaves |
+| Issue 18: empty prize bubbles | glass reads a copy of the scene. A solid draw after that copy did not make it old, so what was drawn inside the bubble was missing | a solid draw retires the copy | `test_rsx_draw_engine.c`; no prize bubble was reached on the Thor |
+| Issue 19: a driver file is refused | a zip with everything in one folder was not accepted, and the message left after seconds | accepted; the message stays until closed | `DriverTest` |
+| A Mali-G68 phone "has glitches" (no log, no picture) | not known. The game draws surfaces twice and needs both to land on the same depth; Vulkan only promises that for positions marked `Invariant` | marked | the picture on the Thor is the same. Not proven on Mali |
+| Adreno 6xx drivers that ignore the colour write mask | known driver bug | a way around it, used only on those drivers; `PS3RECOMP_VK_MASK_IGNORED=1` forces it | see below |
+
+**Less memory traffic.** Passes with no depth of their own used a scratch depth that was read from memory at the start and written back at the end, though nothing ever looks at it. They now start at the far plane and drop it. That matters on chips that draw in tiles (Adreno, Mali, PowerVR). The gain on such a phone is not measured.
+
+**Ideas from other recomps, measured in First Steps** (30 fps in all, 10 seconds, two runs each):
+
+| Idea | Processor cycles | Kept |
+|---|---|---|
+| before | 57.0 and 56.8 billion | |
+| RACiT's `-mtune=cortex-a715` and a higher capture-tracking limit | 56.4 and 56.3 | yes |
+| those, plus RACiT's test for NaN first in PPU float math and its one-register shuffle for the SPU | 56.8 and 56.5 | no: no gain on top |
+| `-O2` for the PPU code (an earlier pair: 56.7 and 56.6 before) | 56.9 and 56.7 | no |
+| **a build that learned from a recorded run** (`-fprofile-use`, as RACiT does), with the flags | 51.6 and 52.0 | **yes** |
+
+The recording was about four minutes of the start, the Pod, the map, First Steps and the Popit menu, so levels that use other code may gain less; that is not measured. 20 % fewer misses in the instruction cache is where the gain comes from. In 0.3.0 putting the busiest functions next to each other made it slower; the profile also splits each function in busy and idle parts.
+
+On three small and two middle cores of the Thor, the rough stand-in for a cheaper phone, First Steps goes from 27.6 to 30.0 fps (one run each). `scripts/build-android.ps1 -Record` builds the recorder; the profile stays out of git, as it describes the game's code.
+
+Turnip switches with an own driver, one run each: `IR3_SHADER_DEBUG=nopreamble` and `TU_DEBUG=sysmem` change nothing (graphics chip 16 %), `TU_DEBUG=gmem` makes it worse (26 %). Turnip already picks well for this game, so none is set.
+
+**Checked on the Thor with the release file or the same code:** drawing test in both modes; 30 fps in First Steps with the player's own driver (graphics chip 16 %) and the device's own (22 %); the same picture with both, and with the colour-mask workaround forced; eight languages (English, Spanish, French, German, Russian, Japanese, Korean, traditional Chinese); all settings on their page; both overlays; leaving the game and coming back three times. PC tests: touch layout, settings, saves, drivers, import.
+
+**Not checked:** any other device, so also Mali, PowerVR, Adreno 6xx and a phone whose clocks move; a prize bubble; "Fill the screen" on a screen that is not 16:9; the other eight languages; two real controllers; the bubble x2 with Smoke on in this build (that path is the game's own code); levels after the start of First Steps; the Windows build.

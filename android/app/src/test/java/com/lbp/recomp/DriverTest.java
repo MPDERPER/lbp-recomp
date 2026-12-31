@@ -57,12 +57,16 @@ final class DriverTest {
         eq("library missing", "This driver has no li", error(d, zip("meta.json", meta)));
         eq("library elsewhere", "This driver has no li", error(d, zip("meta.json", meta.replace("vulkan.ad", "../vulkan.ad"), "vulkan.ad.so", elf(0xB7))));
         byte[] big = new byte[130 << 20];
-        eq("a zip of something big, in folders", "This file is too big ", error(d, zip("game/a", big, "game/b", big)));
+        eq("a zip of something else", "This is not a driver ", error(d, zip("game/a", big, "game/b", big)));
+        eq("a driver that is too big", "This file is too big ", error(d, zip("meta.json", meta, "a", big, "b", big)));
         eq("too new", "This driver needs a n", error(d, zip("meta.json", meta.replace("28", "36"), "vulkan.ad.so", elf(0xB7))));
         eq("the old one is still there", "Turnip 26.1", d.name());
         eq("replace", null, error(d, zip("meta.json", meta.replace("26.1", "26.2"), "vulkan.ad.so", elf(0xB7))));
         eq("replaced", "Turnip 26.2", d.name());
         eq("a new one has not crashed", false, d.crashed());
+        eq("in a folder of its own", null, error(d, zip("My Turnip/", "", "My Turnip/meta.json", meta.replace("26.1", "26.3"), "My Turnip/vulkan.ad.so", elf(0xB7), "evil.so", "x")));
+        eq("from the folder", "Turnip 26.3", d.name());
+        eq("only the folder's files", 2, new File(d.path()).list().length);
         for (File f : new File(d.path()).listFiles()) f.delete();
         Files.delete(new File(d.path()).toPath());
         Files.delete(inner.toPath());

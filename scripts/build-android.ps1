@@ -6,7 +6,7 @@
 #   2 apply patches\ps3recomp-lbp.patch, configure game\ into game\build-android
 #   3 build libmain.so; strip it and libSDL2.so, copy them and libc++_shared.so to jniLibs\arm64-v8a
 #   4 gradle assembleDebug (Gradle's own debug key; never commit a keystore)
-param([int]$Jobs = 4, [switch]$NoApk)
+param([int]$Jobs = 4, [switch]$NoApk, [switch]$Record)
 $ErrorActionPreference = 'Continue'   # native tools write to stderr; failures are checked by exit code
 Set-Location C:\lbp
 $Ndk   = 'C:\lbp\toolchains\android-ndk-r29'
@@ -59,7 +59,17 @@ else {
     if ($LASTEXITCODE -ne 0) { Stop-Build 'patches\ps3recomp-lbp.patch neither applies nor is applied' }
 }
 # RACiT's flag set. -O1 for the huge lifted PPU TUs as on Windows; the SPU sources set -O2 themselves.
-$Flags = '-march=armv8.2-a+fp16+dotprod+rcpc -fomit-frame-pointer -fno-math-errno -fno-stack-protector -Wno-error=date-time'
+# -mtune and the capture limit take 1 % off the processor cycles of First Steps (two runs each, REPORTS.md 0.4.0).
+$Flags = '-march=armv8.2-a+fp16+dotprod+rcpc -fomit-frame-pointer -fno-math-errno -fno-stack-protector -Wno-error=date-time -mtune=cortex-a715 -mllvm -capture-tracking-max-uses-to-explore=100000'
+# A recorded run tells the compiler which code is busy: 8 % fewer cycles. To record: build with -Record, play a few minutes,
+# pull files/pgo.profraw and delete it there, then llvm-profdata merge -o out\lbp.profdata pgo.profraw
+# The profile describes the player's own game, so it stays out of git like the rest of out\. Without it the build is just slower.
+$Link = ''
+if ($Record) { $Flags += ' -fprofile-generate -mllvm -disable-vp=true -DLBP_PGO_GEN'; $Link = ' -fprofile-generate' }
+elseif (Test-Path 'out\lbp.profdata') {
+    $Flags += ' -fprofile-use=C:/lbp/out/lbp.profdata -mllvm -pgso=false -Wno-profile-instr-unprofiled -Wno-profile-instr-out-of-date -Wno-backend-plugin'
+}
+else { Write-Host 'no out\lbp.profdata: building without a recorded run' }
 Invoke-Logged 'run\game-android-config.log' (@($Cmake, '-S', 'game', '-B', 'game\build-android') + $Common +
     @('-DPS3RECOMP_RSX_VULKAN=ON', '-DPS3RECOMP_BUILD_TESTS=OFF',
       '-DPS3RECOMP_VULKAN_INCLUDE_DIR=C:/lbp/tools/Vulkan-Headers/include',
@@ -69,7 +79,7 @@ Invoke-Logged 'run\game-android-config.log' (@($Cmake, '-S', 'game', '-B', 'game
       '-DCMAKE_FIND_ROOT_PATH=C:/lbp/tools/glslang-android;C:/lbp/tools/sdl2-android',
       "-DCMAKE_C_FLAGS=$Flags -DSPU_FLOAT_RZ_ONLY -DSPU_LS_NO_DIAG", "-DCMAKE_CXX_FLAGS=$Flags",
       '-DCMAKE_CXX_FLAGS_RELEASE=-O1 -DNDEBUG', '-DCMAKE_C_FLAGS_RELEASE=-O2 -DNDEBUG',
-      '-DCMAKE_SHARED_LINKER_FLAGS=-Wl,-Bsymbolic -Wl,-z,max-page-size=16384'))
+      ('-DCMAKE_SHARED_LINKER_FLAGS=-Wl,-Bsymbolic -Wl,-z,max-page-size=16384' + $Link)))
 Select-String -Path 'run\game-android-config.log' -Pattern 'Lifted SPU|glslang|Vulkan|SDL2|fiber' | ForEach-Object { $_.Line }
 
 Write-Host "== 3 build libmain.so (-j$Jobs)"
