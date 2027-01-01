@@ -71,7 +71,12 @@ final class TouchPad extends View {
         postDelayed(check, CHECK_MS);
     }
 
-    private void send() { nativeSetTouch(pad.state()); invalidate(); }
+    private static long first = DuoPad.REST, second = DuoPad.REST;
+
+    private void send() { first = pad.state(); nativeSetTouch(DuoPad.join(first, second)); invalidate(); }
+
+    /** What fingers hold on the second screen (DuoView). */
+    static void second(long state) { second = state; nativeSetTouch(DuoPad.join(first, second)); }
 
     @Override protected void onSizeChanged(int w, int h, int oldW, int oldH) {
         if (h > 0) pad.aspect = (float) w / h;

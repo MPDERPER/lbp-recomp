@@ -63,6 +63,9 @@ public class SettingsActivity extends Activity {
         heading(list, "Numbers on the screen", Paper.PINK);
         choices(list, Key.LBP_OVERLAY, Paper.PINK, new int[] { 0, 1, 2 }, "Off", "Simple", "Everything");
         text(list, "Simple shows the frame rate and how busy the processor and the graphics chip are. The game's full speed is 30 frames per second.", 28);
+        heading(list, "Second screen", Paper.ORANGE);
+        choices(list, Key.LBP_SECOND, Paper.ORANGE, new int[] { 0, 1 }, "Off", "On");
+        text(list, "For devices with two screens: score, prizes, checkpoints, moods, arms and trophies on the other one. It changes when you go back to the game.", 28);
         heading(list, "Touch controls", Paper.GREEN);
         choices(list, Key.LBP_TOUCH, Paper.GREEN, new int[] { 1, 2, 0 }, "Automatic", "Always", "Off");
         text(list, "Automatic hides them while a controller is connected.", 28);
