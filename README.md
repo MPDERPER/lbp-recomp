@@ -46,6 +46,7 @@ The app is tested on **one device, the AYN Thor** (Android 13). Yours may behave
 | Graphics driver | **This device's own**, or a driver file | For Snapdragon (Adreno) phones: a zip with a Turnip driver, the same kind that emulators use. It can cure a wrong picture, and be faster or slower. On Mali it is an experiment. PowerVR phones (such as the Pixel 11 Pro) have no such drivers. A driver is a program: only use one from people you trust. |
 | Game language | **This device's language**, or one from a list | The game's words and its story teller. It changes the next time the game starts. The launcher stays in English. |
 | Numbers on the screen | **Off**, Simple, Everything | Simple shows the frame rate and how busy the processor and the graphics chip are. Everything adds frame times, clocks, memory, heat and the busiest parts of the game. Full speed is 30 frames per second. |
+| Second screen | **Off**, On | For devices with two screens, such as the Thor: score, prizes in the level, lives lost, checkpoints, your trophies, and touch controls for Sackboy's moods, arms and the Popit. |
 | Touch controls | **Automatic**, Always, Off | Automatic hides them while a controller is connected. |
 | Size, Visibility, Toward the middle | sliders | How the touch buttons look and where they sit. |
 

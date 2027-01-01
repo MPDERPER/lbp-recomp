@@ -833,6 +833,15 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_lbp_recomp_Overlay_nativeStats(JNI
     return env->NewStringUTF(t.c_str());
 }
 
+/* GameState.java, the second screen: a copy of guest memory, which it only reads. The whole guest space is mapped readable. */
+extern "C" JNIEXPORT jboolean JNICALL Java_com_lbp_recomp_GameState_nativeRead(JNIEnv* env, jclass, jint at, jbyteArray out, jint count)
+{
+    const uint32_t a = (uint32_t)at;
+    if (!vm_base || a < 0x10000 || count <= 0 || (uint64_t)a + (uint32_t)count > 0x100000000ull || count > env->GetArrayLength(out)) return JNI_FALSE;
+    env->SetByteArrayRegion(out, 0, count, (const jbyte*)(vm_base + a));
+    return JNI_TRUE;
+}
+
 static void* lbp_game_thread(void* argv)
 {
     s_game_tid = gettid();

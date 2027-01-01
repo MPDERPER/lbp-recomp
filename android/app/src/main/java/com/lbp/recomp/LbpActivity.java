@@ -13,6 +13,7 @@ import java.util.Locale;
 /** The game: SDL loads libSDL2.so and libmain.so and runs SDL_main (game/main.cpp) in the ":game" process. */
 public class LbpActivity extends SDLActivity {
     private Driver driver;      // the player's own, when the game uses it
+    private DuoScreen second;   // while the game is in front, if the player wants it
 
     @Override protected void onCreate(Bundle state) {
         new Saves(getExternalFilesDir(null));       // finishes a restore that was cut off
@@ -51,8 +52,17 @@ public class LbpActivity extends SDLActivity {
         super.onPause();
     }
 
+    @Override protected void onStart() {
+        super.onStart();
+        if (mLayout == null || new Settings(getExternalFilesDir(null)).get(Settings.Key.LBP_SECOND) == 0) return;
+        second = new DuoScreen(this);
+        second.start();
+    }
+
     @Override protected void onStop() {
         super.onStop();
+        if (second != null) second.stop();
+        second = null;
         SaveCopies.makeSoon(this);
     }
 }

@@ -23,6 +23,8 @@ final class Overlay extends TextView {
     /** out: game frames in the last second, their average, 95th percentile and longest time in ms, graphics chip load in % or -1. Returns the busiest threads. */
     private static native String nativeStats(float[] out);
 
+    static void stats(float[] out) { nativeStats(out); }
+
     private static final int EVERY_MS = 1000, CORES = Runtime.getRuntime().availableProcessors();
     private final Runnable tick = this::tick;
     private final float[] stats = new float[5];
